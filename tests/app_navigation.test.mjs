@@ -23,6 +23,43 @@ test('a saved English preference mounts immediately and rapid toggles persist in
   const reset=button.onclick();await tick();pending.shift()();await reset;
 });
 
+test('a saved dark theme mounts immediately and only the latest failed save is reported', async () => {
+  const { mountTheme } = await import('../frontend/theme.js');
+  const html = await readFile(new URL('../frontend/index.html', import.meta.url), 'utf8');
+  const { document } = parseHTML(html);
+  const root = document.documentElement;
+  const button = document.querySelector('#theme-toggle');
+  root.dataset.theme = 'dark';
+  const writes = [];
+  const notices = [];
+  let failFirst;
+  mountTheme(document, {
+    async save(theme) {
+      writes.push(theme);
+      if (writes.length === 1) await new Promise((_, reject) => { failFirst = reject; });
+      if (writes.length === 3) throw new Error('offline');
+    },
+    onError: message => notices.push(message),
+  });
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(writes, []);
+  button.onclick();
+  assert.equal(root.dataset.theme, 'light');
+  button.onclick();
+  assert.equal(root.dataset.theme, 'dark');
+  const last = button.onclick();
+  await tick();
+  assert.deepEqual(writes, ['light']);
+  failFirst(new Error('offline'));
+  await last;
+  assert.deepEqual(writes, ['light', 'dark', 'light']);
+  assert.equal(notices.length, 1);
+  assert.equal(root.dataset.theme, 'light');
+  await button.onclick();
+  assert.deepEqual(writes, ['light', 'dark', 'light', 'dark']);
+  assert.equal(button.getAttribute('aria-pressed'), 'true');
+});
+
 test('first report selection resumes the unsent question and attachments in their own workspace',async()=>{
   const {window,document}=parseHTML(await readFile(new URL('../frontend/index.html',import.meta.url),'utf8'));
   const guide=await readFile(new URL('../docs/USER_GUIDE.md',import.meta.url),'utf8');
@@ -38,7 +75,7 @@ test('first report selection resumes the unsent question and attachments in thei
   const image={id:'b'.repeat(32),name:file.name,url:'/api/images/'+'b'.repeat(32)};
   let pendingConnect,pendingUpload,focusCount=0;
   input.focus=()=>{focusCount++;};
-  const requests=[],languageWrites=[],savedGlobals={};
+  const requests=[],languageWrites=[],themeWrites=[],savedGlobals={};
   const responses={'/api/settings':{ready:true},'/api/models':[], '/api/conversations':[], '/api/ui/layout':{},
     '/api/desktop/instances':[{port:51001,report:{name:model.name}}],'/api/models/connect':model,
     '/api/models/demo':demo,'/api/models/real/connection':{model_id:model.id,live:true,connection:{status:'connected'}},
@@ -47,6 +84,9 @@ test('first report selection resumes the unsent question and attachments in thei
     requests.push(path);
     if(path==='/api/ui/language'&&options.method==='PUT'){
       const preference=JSON.parse(options.body);languageWrites.push(preference.language);return Response.json(preference);
+    }
+    if(path==='/api/ui/theme'&&options.method==='PUT'){
+      const preference=JSON.parse(options.body);themeWrites.push(preference.theme);return Response.json(preference);
     }
     if(path==='/help/user-guide.md')return new Response(guide);
     if(path==='/help/user-guide.en.md')return new Response(englishGuide);
@@ -72,9 +112,20 @@ test('first report selection resumes the unsent question and attachments in thei
     assert.equal($('#calibration-open').hidden,true);
     draft('按月计算销售额');await paste();
     const imageKey=$('.image-draft').dataset.imageKey;
+    await click('#theme-toggle');
+    assert.equal(document.documentElement.dataset.theme,'dark');
+    assert.equal($('#theme-toggle').title,'切换到浅色主题');
+    assert.equal($('#theme-toggle').getAttribute('aria-pressed'),'true');
     await click('#language-toggle');
     assert.equal(document.documentElement.lang,'en');
     assert.equal($('#language-toggle').textContent,'中文');
+    assert.equal($('#theme-toggle').getAttribute('aria-label'),'Dark theme');
+    assert.equal($('#theme-toggle').title,'Switch to light theme');
+    await click('#theme-toggle');
+    assert.equal(document.documentElement.dataset.theme,'light');
+    assert.equal($('#theme-toggle').getAttribute('aria-pressed'),'false');
+    assert.equal($('#theme-toggle').title,'Switch to dark theme');
+    assert.deepEqual(themeWrites,['dark','light']);
     assert.equal($('#page-title').textContent,'DAX Assistant');
     assert.equal($('[data-mode="analysis"]').textContent,'Data Analysis');
     assert.equal($('#send-button').getAttribute('aria-label'),'Send message');

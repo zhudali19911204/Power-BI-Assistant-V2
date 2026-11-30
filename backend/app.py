@@ -25,7 +25,7 @@ from .routes.conversations import conversation_routes
 from .routes.exports import export_routes
 from .routes.images import image_routes
 from .routes.models import model_routes
-from .routes.preferences import preference_routes, saved_language
+from .routes.preferences import preference_routes, saved_language, saved_theme
 from .routes.templates import template_routes
 from .semantics import SemanticService
 from .settings import SettingsService
@@ -233,11 +233,14 @@ def create_app(directory=None):
 
     @app.get("/")
     def index():
-        # Bootstrap the private WebView with its saved preference before mounting any UI.
+        # The private WebView needs both preferences before the first paint.
         language = saved_language(db)["language"]
+        theme = saved_theme(db)
         page = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
         return HTMLResponse(
-            page.replace('<html lang="zh-CN">', f'<html lang="{language}">', 1),
+            page.replace(
+                '<html lang="zh-CN" data-theme="light">', f'<html lang="{language}" data-theme="{theme}">', 1
+            ),
             headers={"Cache-Control": "no-store"},
         )
 

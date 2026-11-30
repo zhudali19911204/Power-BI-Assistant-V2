@@ -1,0 +1,98 @@
+:root {
+  color-scheme: light;
+  --canvas: #fff;
+  --chat-glow: #fffdf7;
+  --sidebar: #f2f4f6;
+  --panel: #fcfcfd;
+  --surface: #fff;
+  --surface-subtle: #fafbfc;
+  --surface-muted: #f3f5f7;
+  --surface-hover: #e9edf1;
+  --border: #e7e9ed;
+  --control-border: #dce0e5;
+  --ink: #24292f;
+  --text-secondary: #465565;
+  --text-muted: #5f6d7b;
+  --overlay-rgb: 0 0 0;
+  --grip: #bac3cc;
+  --shadow: #17222b22;
+  --backdrop: #1c283744;
+
+  --gold: #f0c645;
+  --nav-active: #e9e4d3;
+  --nav-active-text: #3e3a2a;
+  --accent-surface: #fffaf0;
+  --accent-soft: #f8efcf;
+  --accent-border: #e9dfbf;
+  --accent-border-strong: #d2b86a;
+  --focus-ring: #a87909;
+  --text-warning: #765719;
+  --green: #328269;
+  --text-success: #286348;
+  --success-surface: #f5faf7;
+  --success-soft: #e9f3ed;
+  --success-border: #dfe7e1;
+  --text-danger: #9e3b32;
+  --danger-surface: #fdf6f4;
+  --danger-soft: #f5e7e4;
+  --danger-border: #ebd8d2;
+  --info-soft: #e3edf5;
+  --text-info: #245a83;
+
+  --code-surface: #f7f9fa;
+  --syntax-comment: #397046;
+  --syntax-keyword: #773d91;
+  --syntax-function: #245a9a;
+  --syntax-identifier: #82501f;
+  --syntax-string: #9d3937;
+  --syntax-number: #176f75;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --canvas: #191d23;
+  --chat-glow: #242522;
+  --sidebar: #161a20;
+  --panel: #1e232a;
+  --surface: #252b34;
+  --surface-subtle: #20262e;
+  --surface-muted: #2c343e;
+  --surface-hover: #37414d;
+  --border: #39424e;
+  --control-border: #647283;
+  --ink: #e6ebf1;
+  --text-secondary: #cbd3dd;
+  --text-muted: #a6b2c0;
+  --overlay-rgb: 255 255 255;
+  --grip: #667384;
+  --shadow: #080b1066;
+  --backdrop: #080b10aa;
+
+  --nav-active: #403827;
+  --nav-active-text: #f3d98d;
+  --accent-surface: #302c22;
+  --accent-soft: #453b25;
+  --accent-border: #695b39;
+  --accent-border-strong: #b39856;
+  --focus-ring: #e9c45f;
+  --text-warning: #ebcc78;
+  --green: #66b58e;
+  --text-success: #90d6ac;
+  --success-surface: #1e3029;
+  --success-soft: #2a4336;
+  --success-border: #435f50;
+  --text-danger: #ffada3;
+  --danger-surface: #352727;
+  --danger-soft: #4a302f;
+  --danger-border: #704a47;
+  --info-soft: #293e51;
+  --text-info: #a2d0f3;
+
+  --code-surface: #171c22;
+  --syntax-comment: #99b99a;
+  --syntax-keyword: #d6a9ef;
+  --syntax-function: #94c7ff;
+  --syntax-identifier: #ecc38d;
+  --syntax-string: #f3aaa4;
+  --syntax-number: #85d3d5;
+}

@@ -5,7 +5,7 @@
   border-radius: 5px;
 }
 .field-row:hover {
-  background: #f1ead520;
+  background: var(--accent-surface);
 }
 .field-row > .field-button {
   width: auto;
@@ -54,7 +54,7 @@
 }
 .field-preview-button:hover {
   color: var(--text-warning);
-  background: #f7efda;
+  background: var(--accent-soft);
 }
 .field-preview-search {
   display: flex;
@@ -66,7 +66,7 @@
 .field-preview-search input {
   flex: 1;
   min-width: 160px;
-  border: 1px solid #dfe4e8;
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   padding: 10px 12px;
   font-size: var(--font-body);
@@ -81,8 +81,8 @@
   margin: 15px 0;
 }
 .field-statistics > div {
-  border: 1px solid #e7e9ec;
-  background: #fafbfc;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
   border-radius: 7px;
   padding: 11px 13px;
   min-width: 0;
@@ -120,8 +120,8 @@
 .field-sample {
   max-width: 100%;
   padding: 4px 7px;
-  background: #f5f3e9;
-  border: 1px solid #eae5d2;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
   border-radius: 4px;
   color: var(--text-warning);
   overflow-wrap: anywhere;
@@ -134,7 +134,7 @@
 .field-value-table {
   overflow: auto;
   max-height: 340px;
-  border: 1px solid #e6e9ed;
+  border: 1px solid var(--border);
   border-radius: 7px;
   margin: 12px 0;
 }
@@ -147,7 +147,7 @@
 .field-value-table th {
   position: sticky;
   top: 0;
-  background: #f4f6f8;
+  background: var(--surface-muted);
   text-align: left;
   font-weight: 500;
   color: var(--text-muted);
@@ -156,7 +156,7 @@
 .field-value-table th,
 .field-value-table td {
   padding: 9px 11px;
-  border-bottom: 1px solid #edf0f2;
+  border-bottom: 1px solid var(--border);
   vertical-align: top;
 }
 .field-value-table td:first-child {
@@ -181,9 +181,9 @@
   overflow-wrap: anywhere;
 }
 .field-evidence {
-  border: 1px solid #e3e8ed;
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fcfdfe;
+  background: var(--surface-subtle);
   margin: 12px 0 12px 34px;
   overflow: hidden;
 }
@@ -215,8 +215,8 @@
   padding: 0 14px 14px;
 }
 .field-evidence.failed {
-  border-color: #ebd9d3;
-  background: #fffbf9;
+  border-color: var(--danger-border);
+  background: var(--danger-surface);
 }
 .field-query-details {
   margin-top: 13px;

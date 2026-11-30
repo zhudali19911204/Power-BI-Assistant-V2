@@ -1,16 +1,16 @@
-/* Shared reading sizes and text colors, also used by the component stylesheets. */
+/* Shared typography for the shell and component stylesheets. */
 :root {
+  font-family: 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
+  color: var(--ink);
+  background: var(--canvas);
+  font-synthesis: none;
+  font-size: 14px;
+  line-height: 1.5;
   --font-caption: 12px;
   --font-ui: 13px;
   --font-body: 14px;
   --font-chat: 15px;
   --font-code: 14px;
-  --text-secondary: #465565;
-  --text-muted: #5f6d7b;
-  --text-success: #286348;
-  --text-warning: #765719;
-  --text-danger: #9e3b32;
-  line-height: 1.5;
 }
 small {
   font-size: var(--font-caption);
@@ -19,19 +19,6 @@ input::placeholder,
 textarea::placeholder {
   color: var(--text-muted);
   opacity: 1;
-}
-:root {
-  font-family: 'Segoe UI', 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
-  color: #24292f;
-  background: #f8f9fb;
-  font-synthesis: none;
-  font-size: 14px;
-  --gold: #f0c645;
-  --border: #e7e9ed;
-  --muted: var(--text-muted);
-  --sidebar: #f2f4f6;
-  --ink: #24292f;
-  --green: #328269;
 }
 * {
   box-sizing: border-box;
@@ -50,6 +37,12 @@ input,
 textarea,
 select {
   font: inherit;
+}
+input,
+textarea,
+select {
+  color: var(--ink);
+  background-color: var(--canvas);
 }
 button,
 a,
@@ -100,7 +93,7 @@ a {
   vertical-align: middle;
 }
 .muted {
-  color: var(--muted);
+  color: var(--text-muted);
 }
 .sr-only {
   position: absolute;
@@ -179,7 +172,7 @@ a {
   font-weight: 500;
   letter-spacing: 0;
   color: var(--text-muted);
-  border: 1px solid #d7dce2;
+  border: 1px solid var(--control-border);
   padding: 3px;
   border-radius: 4px;
 }
@@ -187,8 +180,8 @@ a {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: white;
-  border: 1px solid #dce0e5;
+  background: var(--surface);
+  border: 1px solid var(--control-border);
   box-shadow: 0 2px 3px #10182004;
   border-radius: 8px;
   width: 100%;
@@ -197,15 +190,15 @@ a {
   margin-bottom: 29px;
 }
 .new-chat:hover {
-  background: #fffbeb;
-  border-color: #e2c86e;
+  background: var(--accent-surface);
+  border-color: var(--accent-border-strong);
 }
 kbd {
   font-family: inherit;
   font-size: var(--font-caption);
   color: var(--text-muted);
   font-weight: 400;
-  border: 1px solid #e6e9ed;
+  border: 1px solid var(--border);
   border-radius: 4px;
   padding: 3px 4px;
   margin-left: auto;
@@ -234,11 +227,11 @@ kbd {
   color: var(--text-secondary);
 }
 .nav-item:hover {
-  background: #e9edf1;
+  background: var(--surface-hover);
 }
 .nav-item.active {
-  background: #e9e4d3;
-  color: #3e3a2a;
+  background: var(--nav-active);
+  color: var(--nav-active-text);
   font-weight: 600;
 }
 .history-heading {
@@ -259,8 +252,8 @@ kbd {
   color: var(--text-muted);
 }
 .icon-button:hover {
-  background: #e9edf1;
-  color: #353e49;
+  background: var(--surface-hover);
+  color: var(--ink);
 }
 .icon-button .icon {
   width: 16px;
@@ -285,10 +278,10 @@ kbd {
   position: relative;
 }
 .history-item.active {
-  background: #e5e9ed;
+  background: var(--surface-hover);
 }
 .history-item:hover {
-  background: #e5e9ed;
+  background: var(--surface-hover);
 }
 .history-name {
   display: flex;
@@ -324,9 +317,9 @@ kbd {
 .history-search {
   width: 100%;
   padding: 8px;
-  border: 1px solid #d9dfe5;
+  border: 1px solid var(--control-border);
   border-radius: 5px;
-  background: white;
+  background: var(--surface);
   margin-bottom: 7px;
   font-size: var(--font-body);
 }
@@ -359,12 +352,12 @@ kbd {
 .user-avatar {
   width: 31px;
   height: 31px;
-  border: 1px solid #d8dfe5;
+  border: 1px solid var(--control-border);
   border-radius: 50%;
   display: grid;
   place-items: center;
   font-weight: 650;
-  background: #e7eceb;
+  background: var(--success-soft);
   color: var(--text-success);
 }
 .main {
@@ -373,7 +366,7 @@ kbd {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  background: #fff;
+  background: var(--canvas);
 }
 .topbar {
   height: 76px;
@@ -419,15 +412,15 @@ kbd {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: #fff;
-  border: 1px solid #e0e5e9;
+  background: var(--surface);
+  border: 1px solid var(--control-border);
   padding: 9px 12px;
   border-radius: 6px;
   font-size: var(--font-ui);
   color: var(--text-secondary);
 }
 .connection-button:hover {
-  background: #f7f8fa;
+  background: var(--surface-muted);
 }
 .connection-button .icon {
   width: 12px;

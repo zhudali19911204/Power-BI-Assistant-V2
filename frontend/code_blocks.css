@@ -23,18 +23,18 @@
   font-size: var(--font-caption);
 }
 .code-actions button:hover {
-  background: #e0e7ed;
+  background: var(--surface-hover);
 }
 .code-actions [aria-pressed='true'] {
-  background: #e3edf5;
-  color: #245a83;
+  background: var(--info-soft);
+  color: var(--text-info);
 }
 .code-block pre {
   max-height: 420px;
   overscroll-behavior: contain;
 }
 .code-block pre:focus-visible {
-  outline: 2px solid #9b7c27;
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 .code-block pre code {
@@ -57,26 +57,26 @@
   word-break: normal;
 }
 .code-block .code-token-comment {
-  color: #397046;
+  color: var(--syntax-comment);
 }
 .code-block .code-token-keyword {
-  color: #773d91;
+  color: var(--syntax-keyword);
   font-weight: 600;
 }
 .code-block .code-token-function {
-  color: #245a9a;
+  color: var(--syntax-function);
 }
 .code-block .code-token-identifier {
-  color: #82501f;
+  color: var(--syntax-identifier);
 }
 .code-block .code-token-string {
-  color: #9d3937;
+  color: var(--syntax-string);
 }
 .code-block .code-token-number {
-  color: #176f75;
+  color: var(--syntax-number);
 }
 .code-block .code-token-type {
-  color: #773d91;
+  color: var(--syntax-keyword);
 }
 dialog.code-reader {
   width: 1180px;

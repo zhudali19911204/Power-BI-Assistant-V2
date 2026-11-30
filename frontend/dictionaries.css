@@ -22,8 +22,8 @@
   font-size: var(--font-ui);
 }
 .dictionary-back:hover {
-  background: #f3f5f7;
-  color: #354350;
+  background: var(--surface-muted);
+  color: var(--ink);
 }
 .dictionary-back .icon {
   width: 14px;
@@ -43,9 +43,9 @@
   max-width: 470px;
   min-width: 140px;
   padding: 0 12px;
-  border: 1px solid #e0e5eb;
+  border: 1px solid var(--control-border);
   border-radius: 8px;
-  background: #fafbfc;
+  background: var(--surface-subtle);
 }
 .dictionary-search > .icon {
   width: 15px;
@@ -53,16 +53,16 @@
   color: var(--text-muted);
 }
 .dictionary-search:focus-within {
-  border-color: #d8bd64;
-  box-shadow: 0 0 0 2px #f7efd7;
-  background: #fff;
+  border-color: var(--accent-border-strong);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+  background: var(--surface);
 }
 .dictionary-search input {
   width: 100%;
   min-width: 0;
   padding: 11px 0;
   background: transparent;
-  color: #465361;
+  color: var(--text-secondary);
   border: 0;
   font-size: var(--font-ui);
   outline: none;
@@ -89,18 +89,18 @@
   white-space: nowrap;
 }
 .dictionary-refresh:hover {
-  background: #f3f5f7;
-  color: #394754;
+  background: var(--surface-muted);
+  color: var(--ink);
 }
 .dictionary-refresh .icon {
   width: 14px;
   height: 14px;
 }
 .dictionary-list {
-  border: 1px solid #e5e9ee;
+  border: 1px solid var(--border);
   border-radius: 10px;
   overflow: hidden;
-  background: #fff;
+  background: var(--surface);
 }
 .dictionary-list-head,
 .dictionary-row {
@@ -111,8 +111,8 @@
 }
 .dictionary-list-head {
   padding: 12px 20px;
-  background: #f7f8fa;
-  border-bottom: 1px solid #e8ebf0;
+  background: var(--surface-muted);
+  border-bottom: 1px solid var(--border);
   font-size: var(--font-caption);
   color: var(--text-muted);
 }
@@ -120,7 +120,7 @@
   text-align: right;
 }
 .dictionary-report + .dictionary-report {
-  border-top: 1px solid #e8ecf0;
+  border-top: 1px solid var(--border);
 }
 .dictionary-row {
   position: relative;
@@ -128,10 +128,10 @@
   transition: background 0.15s;
 }
 .dictionary-row:hover {
-  background: #fcfcfd;
+  background: var(--panel);
 }
 .dictionary-row.is-current {
-  background: #fffef9;
+  background: var(--accent-surface);
 }
 .dictionary-row.is-current::before {
   content: '';
@@ -156,9 +156,9 @@
   flex-shrink: 0;
   width: 38px;
   height: 42px;
-  border: 1px solid #e8ecf1;
+  border: 1px solid var(--border);
   border-radius: 9px;
-  background: #f4f6f9;
+  background: var(--surface-muted);
   color: var(--text-muted);
 }
 .dictionary-mark .icon {
@@ -168,8 +168,8 @@
 }
 .is-current .dictionary-mark {
   color: var(--text-warning);
-  background: #faf4df;
-  border-color: #efe5be;
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
 }
 .dictionary-identity-text {
   min-width: 0;
@@ -184,7 +184,7 @@
 .dictionary-name-line > strong {
   font-size: var(--font-body);
   font-weight: 600;
-  color: #344251;
+  color: var(--ink);
   overflow-wrap: anywhere;
   line-height: 1.7;
 }
@@ -200,7 +200,7 @@
   flex-shrink: 0;
 }
 .dictionary-name-edit:hover {
-  background: #f6efda;
+  background: var(--accent-soft);
   color: var(--text-warning);
 }
 .dictionary-name-edit > .icon {
@@ -221,11 +221,11 @@
   width: 100%;
   min-width: 0;
   padding: 6px 7px;
-  border: 1px solid #dfcb8f;
+  border: 1px solid var(--accent-border-strong);
   border-radius: 5px;
-  background: #fff;
+  background: var(--surface);
   font-size: var(--font-body);
-  color: #40505f;
+  color: var(--text-secondary);
 }
 .dictionary-name-form button {
   display: inline-flex;
@@ -238,7 +238,7 @@
   flex-shrink: 0;
 }
 .dictionary-name-form button:hover {
-  background: #f5f0df;
+  background: var(--accent-soft);
   color: var(--text-warning);
 }
 .dictionary-name-form .icon {
@@ -254,11 +254,11 @@
 }
 .dictionary-badge.current {
   color: var(--text-success);
-  background: #edf5ef;
+  background: var(--success-soft);
 }
 .dictionary-badge.running {
   color: var(--text-secondary);
-  background: #edf3f9;
+  background: var(--info-soft);
 }
 .dictionary-path {
   max-width: 100%;
@@ -342,16 +342,16 @@
   justify-content: center;
   gap: 7px;
   padding: 8px 10px;
-  border: 1px solid #e5d8a8;
+  border: 1px solid var(--accent-border);
   border-radius: 6px;
-  background: #fffdf5;
+  background: var(--accent-surface);
   color: var(--text-warning);
   font-size: var(--font-caption);
   white-space: nowrap;
 }
 .dictionary-associate-button:hover {
-  border-color: #d1b654;
-  background: #fbf4db;
+  border-color: var(--accent-border-strong);
+  background: var(--accent-soft);
   color: var(--text-warning);
 }
 .dictionary-associate-button > .icon {
@@ -368,7 +368,7 @@
   color: var(--text-muted);
 }
 .dictionary-delete-button:hover {
-  background: #fcf0ee;
+  background: var(--danger-soft);
   color: var(--text-danger);
 }
 .dictionary-delete-button > .icon {
@@ -421,17 +421,17 @@
 }
 .dictionary-history-rows {
   margin: 10px -20px -16px -70px;
-  border-top: 1px dashed #e5e9ef;
-  background: #fafbfc;
+  border-top: 1px dashed var(--border);
+  background: var(--surface-subtle);
 }
 .dictionary-history-rows > .dictionary-row {
   background: transparent;
 }
 .dictionary-history-rows > .dictionary-row + .dictionary-row {
-  border-top: 1px solid #eef1f4;
+  border-top: 1px solid var(--border);
 }
 .dictionary-history-rows .dictionary-mark {
-  background: #f7f8fa;
+  background: var(--surface-muted);
   color: var(--text-muted);
 }
 .dictionary-delete-panel {
@@ -443,8 +443,8 @@
   margin-top: 0;
   padding: 14px 16px;
   border-radius: 7px;
-  background: #fcf5f3;
-  border: 1px solid #f0e0dc;
+  background: var(--danger-surface);
+  border: 1px solid var(--danger-border);
 }
 .dictionary-delete-panel > div:first-child {
   display: flex;
@@ -483,12 +483,12 @@
   padding: 7px 10px;
 }
 .dictionary-danger {
-  border-color: #deb8ae;
-  background: #fffaf8;
+  border-color: var(--danger-border);
+  background: var(--danger-surface);
   color: var(--text-danger);
 }
 .dictionary-danger:hover {
-  background: #f5e7e2;
+  background: var(--danger-soft);
 }
 .dictionary-empty {
   display: flex;
@@ -531,30 +531,30 @@
   margin: 6px 0 0;
   font-size: 18px;
   font-weight: 550;
-  color: #40505f;
+  color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
 .dictionary-preview-heading .dictionary-mark {
   width: 42px;
   height: 46px;
   color: var(--text-warning);
-  background: #fbf5df;
-  border-color: #eee4ba;
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
 }
 .dictionary-diff-metrics {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   padding: 22px 0;
   margin: 20px 0;
-  border-top: 1px solid #e8ecf1;
-  border-bottom: 1px solid #e8ecf1;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
 }
 .dictionary-diff-metrics > div {
   display: flex;
   flex-direction: column;
   gap: 10px;
   padding-left: 24px;
-  border-right: 1px solid #e8ecf1;
+  border-right: 1px solid var(--border);
 }
 .dictionary-diff-metrics > div:first-child {
   padding-left: 0;
@@ -577,7 +577,7 @@
   align-items: center;
   gap: 8px;
   color: var(--text-warning);
-  background: #fdf9ed;
+  background: var(--accent-surface);
   border-radius: 6px;
   padding: 11px 13px;
   font-size: var(--font-ui);
@@ -596,7 +596,7 @@
 }
 .dictionary-differences {
   margin: 18px 0;
-  border: 1px solid #e6ebf0;
+  border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -609,7 +609,7 @@
   list-style: none;
   font-size: var(--font-ui);
   color: var(--text-secondary);
-  background: #f8f9fb;
+  background: var(--surface-subtle);
 }
 .dictionary-differences > summary::-webkit-details-marker {
   display: none;
@@ -630,7 +630,7 @@
   align-items: flex-start;
   gap: 15px;
   padding: 12px 0;
-  border-bottom: 1px solid #edf0f4;
+  border-bottom: 1px solid var(--border);
   font-size: var(--font-caption);
 }
 .dictionary-differences li:last-child {
@@ -659,7 +659,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  border-top: 1px solid #e8ecf1;
+  border-top: 1px solid var(--border);
   margin-top: 28px;
   padding-top: 20px;
 }

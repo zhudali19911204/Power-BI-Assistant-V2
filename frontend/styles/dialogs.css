@@ -14,18 +14,19 @@
   font-size: var(--font-caption);
 }
 dialog {
-  border: 1px solid #e7e8ea;
+  border: 1px solid var(--border);
   border-radius: 15px;
   padding: 28px;
   width: 560px;
   max-width: calc(100vw - 40px);
   max-height: 88dvh;
   overflow: auto;
-  box-shadow: 0 25px 90px #17222b22;
+  box-shadow: 0 25px 90px var(--shadow);
+  background: var(--surface);
   color: var(--ink);
 }
 dialog::backdrop {
-  background: #1c283744;
+  background: var(--backdrop);
   backdrop-filter: blur(3px);
 }
 .form-field {
@@ -41,9 +42,9 @@ dialog::backdrop {
 .form-field textarea {
   width: 100%;
   padding: 11px 12px;
-  border: 1px solid #dfe4e8;
+  border: 1px solid var(--control-border);
   border-radius: 6px;
-  background: #fff;
+  background: var(--canvas);
   color: var(--text-secondary);
   font-size: var(--font-body);
 }
@@ -65,8 +66,8 @@ dialog::backdrop {
   min-width: 0;
 }
 .notice {
-  background: #f5f7f9;
-  border: 1px solid #e8edf1;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
   border-radius: 7px;
   padding: 12px 14px;
   font-size: var(--font-ui);
@@ -74,8 +75,8 @@ dialog::backdrop {
   color: var(--text-muted);
 }
 .notice.gold {
-  background: #fffbef;
-  border-color: #f1e7c7;
+  background: var(--accent-surface);
+  border-color: var(--accent-border);
   color: var(--text-warning);
 }
 .modal-actions {
@@ -105,20 +106,20 @@ dialog::backdrop {
   background: #e6bb3b;
 }
 .secondary-button {
-  background: #fff;
-  border: 1px solid #dfe4e9;
+  background: var(--surface);
+  border: 1px solid var(--control-border);
   color: var(--text-muted);
 }
 .secondary-button:hover {
-  background: #f6f7f9;
+  background: var(--surface-muted);
 }
 .modal-actions .field-help {
   margin-right: auto;
 }
 .instance-button,
 .snapshot-button {
-  background: #fff;
-  border: 1px solid #e2e6eb;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 7px;
   padding: 15px;
   width: 100%;
@@ -132,8 +133,8 @@ dialog::backdrop {
 }
 .instance-button:hover,
 .snapshot-button:hover {
-  border-color: #d2b86a;
-  background: #fffdf5;
+  border-color: var(--accent-border-strong);
+  background: var(--accent-surface);
 }
 .instance-button .icon,
 .snapshot-button .icon {
@@ -174,18 +175,18 @@ dialog::backdrop {
 }
 .toast {
   max-width: 600px;
-  border: 1px solid #e3e7ec;
-  background: #fff;
+  border: 1px solid var(--border);
+  background: var(--surface);
   padding: 12px 20px;
   border-radius: 8px;
-  box-shadow: 0 8px 30px #1e2c411c;
+  box-shadow: 0 8px 30px var(--shadow);
   color: var(--text-success);
   font-size: var(--font-body);
   animation: fade-in 0.2s ease;
 }
 .toast.error {
   color: var(--text-danger);
-  border-color: #ebd8d2;
+  border-color: var(--danger-border);
 }
 .check-label {
   font-size: var(--font-ui);
@@ -200,7 +201,7 @@ dialog::backdrop {
 }
 .calibration-point {
   border: 1px solid var(--border);
-  background: #fbfcfd;
+  background: var(--surface-subtle);
   padding: 14px;
   border-radius: 8px;
   margin: 12px 0;

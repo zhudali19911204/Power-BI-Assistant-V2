@@ -1,7 +1,7 @@
 .semantic-progress {
   padding: 13px 15px;
-  background: #f6f7f9;
-  border: 1px solid #e6e9ed;
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
   border-radius: 7px;
   margin: 16px 0;
   color: var(--text-muted);
@@ -43,7 +43,7 @@
   flex: 1;
   min-width: 160px;
   padding: 10px;
-  border: 1px solid #e1e5e9;
+  border: 1px solid var(--control-border);
   border-radius: 6px;
   font-size: var(--font-ui);
 }
@@ -55,11 +55,11 @@
   color: var(--text-muted);
 }
 .semantic-entry {
-  border: 1px solid #e5e9ed;
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 15px;
   margin: 10px 0;
-  background: #fff;
+  background: var(--surface);
 }
 .semantic-entry-heading {
   display: flex;
@@ -78,15 +78,15 @@
   white-space: nowrap;
   padding: 4px 6px;
   border-radius: 4px;
-  background: #f7efcf;
+  background: var(--accent-soft);
   color: var(--text-warning);
 }
 .semantic-state.confirmed {
-  background: #e9f3ed;
+  background: var(--success-soft);
   color: var(--text-success);
 }
 .semantic-state.unresolved {
-  background: #f0f2f5;
+  background: var(--surface-muted);
   color: var(--text-muted);
 }
 .semantic-business-name,
@@ -147,7 +147,7 @@
   font-size: var(--font-ui);
 }
 [data-business-form] fieldset {
-  border: 1px solid #e5e9ed;
+  border: 1px solid var(--border);
   border-radius: 8px;
   margin: 14px 0;
   padding: 12px;
@@ -159,7 +159,7 @@
 }
 .business-reference {
   padding: 10px 0;
-  border-bottom: 1px solid #e5e9ed;
+  border-bottom: 1px solid var(--border);
   margin-bottom: 10px;
 }
 .business-reference select,
@@ -173,7 +173,7 @@
 .semantic-error,
 .semantic-feedback.error {
   color: var(--text-danger);
-  background: #fcf4f1;
+  background: var(--danger-surface);
 }
 .semantic-error,
 .semantic-feedback {
@@ -185,7 +185,7 @@
 }
 .semantic-feedback {
   color: var(--text-success);
-  background: #f2f8f4;
+  background: var(--success-surface);
 }
 .semantic-open-button {
   font-size: var(--font-caption);
@@ -200,9 +200,9 @@
 }
 .semantic-delta {
   padding: 12px 15px;
-  border: 1px solid #e8dfc0;
+  border: 1px solid var(--accent-border);
   border-radius: 7px;
-  background: #fffdf5;
+  background: var(--accent-surface);
   font-size: var(--font-ui);
   color: var(--text-warning);
   line-height: 1.9;
@@ -227,7 +227,7 @@
 }
 .semantic-change-note {
   color: var(--text-warning);
-  background: #fff9e8;
+  background: var(--accent-surface);
   border-radius: 4px;
   padding: 6px 8px;
   font-size: var(--font-caption);
@@ -274,7 +274,7 @@ dialog.wide-modal {
   font-weight: 550;
   line-height: 1.5;
   margin: 4px 0;
-  color: #465361;
+  color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
 .semantic-model-path {
@@ -334,7 +334,7 @@ dialog.wide-modal {
 .semantic-current-note {
   font-size: var(--font-caption);
   color: var(--text-success);
-  background: #f2f8f4;
+  background: var(--success-surface);
   border-radius: 5px;
 }
 .semantic-model-tools {
@@ -362,7 +362,7 @@ dialog.wide-modal {
 }
 .semantic-tabs {
   padding-top: 14px;
-  border-top: 1px solid #e7e9ed;
+  border-top: 1px solid var(--border);
   margin: 14px 0 16px;
 }
 .semantic-entry-grid {

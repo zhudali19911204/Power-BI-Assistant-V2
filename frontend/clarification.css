@@ -1,9 +1,9 @@
 .clarification-card {
   margin: 12px 0 18px 34px;
   padding: 20px;
-  border: 1px solid #e9dfbf;
+  border: 1px solid var(--accent-border);
   border-radius: 10px;
-  background: #fffdf7;
+  background: var(--accent-surface);
   color: var(--text-secondary);
 }
 .clarification-heading {
@@ -57,19 +57,19 @@
   align-items: flex-start;
   gap: 10px;
   padding: 12px 14px;
-  border: 1px solid #e6e7e8;
+  border: 1px solid var(--border);
   border-radius: 7px;
-  background: #fff;
+  background: var(--surface);
   cursor: pointer;
   min-width: 0;
 }
 .clarification-option:hover {
-  border-color: #d4bd6c;
-  background: #fffdf3;
+  border-color: var(--accent-border-strong);
+  background: var(--accent-surface);
 }
 .clarification-option.selected {
-  border-color: #d2b858;
-  background: #fff8de;
+  border-color: var(--accent-border-strong);
+  background: var(--accent-soft);
 }
 .clarification-option input {
   margin: 3px 0 0;
@@ -112,9 +112,9 @@
   min-height: 72px;
   max-height: 220px;
   padding: 10px 12px;
-  border: 1px solid #dfe4e8;
+  border: 1px solid var(--control-border);
   border-radius: 6px;
-  background: white;
+  background: var(--surface);
   font-size: var(--font-body);
   line-height: 1.8;
   color: var(--text-secondary);

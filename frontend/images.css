@@ -16,7 +16,7 @@
   color: var(--text-secondary);
 }
 .composer-image-tools button:hover {
-  background: #f5f1e4;
+  background: var(--accent-soft);
   color: var(--text-warning);
 }
 .composer-image-tools .icon {
@@ -40,9 +40,9 @@
 .image-draft {
   position: relative;
   flex: 0 0 105px;
-  border: 1px solid #e0e5eb;
+  border: 1px solid var(--control-border);
   border-radius: 7px;
-  background: #f8fafb;
+  background: var(--surface-subtle);
 }
 .image-draft-preview {
   display: block;
@@ -56,7 +56,7 @@
   width: 93px;
   height: 62px;
   object-fit: contain;
-  background: #fff;
+  background: var(--surface);
   border-radius: 3px;
 }
 .image-draft span {
@@ -77,8 +77,8 @@
   width: 20px;
   height: 20px;
   padding: 3px;
-  background: #fff;
-  border: 1px solid #dfe4e9;
+  background: var(--surface);
+  border: 1px solid var(--control-border);
   border-radius: 50%;
   color: var(--text-muted);
   display: flex;
@@ -104,9 +104,9 @@
   flex-direction: column;
   max-width: 220px;
   padding: 6px;
-  border: 1px solid #e0e5eb;
+  border: 1px solid var(--control-border);
   border-radius: 8px;
-  background: #fbfcfd;
+  background: var(--surface-subtle);
   color: var(--text-muted);
   text-align: left;
 }

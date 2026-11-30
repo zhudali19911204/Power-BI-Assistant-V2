@@ -14,6 +14,7 @@ import uvicorn
 from backend.app import create_app, data_directory
 from backend.licensing import LicenseError, trusted_public_key
 from backend.releases import APP_VERSION, UPDATE_FEED
+from backend.routes.preferences import saved_theme
 from backend.updates import DesktopUpdates
 
 
@@ -66,8 +67,9 @@ def main():
         title = "Power BI Assistant"
         if license_info and license_info.expires_at is not None:
             title += " - " + license_info.summary
+        background = "#191d23" if saved_theme(app.state.db) == "dark" else "#F8F9FA"
         window = webview.create_window(title, address, width=1440, height=940,
-                                       min_size=(1000, 700), background_color="#F8F9FA")
+                                       min_size=(1000, 700), background_color=background)
         if getattr(sys, "frozen", False):
             app.state.updates = DesktopUpdates(
                 APP_VERSION, UPDATE_FEED, trusted_public_key(),

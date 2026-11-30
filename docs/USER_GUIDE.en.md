@@ -12,6 +12,8 @@ Use the assistant with a report open in Power BI Desktop to write DAX, edit Powe
 
 Select **中文** in the upper right to switch to Chinese, or **English** to switch back. The assistant remembers your selection on this computer. New questions use the selected reply language unless you request another language. You can switch with a draft or generation in progress.
 
+Select the moon next to the language button to use the dark theme, or the sun to return to the light theme. The assistant remembers your theme the next time you open it.
+
 You can write your first question and attach a screenshot before connecting. After you select your first report, review the draft and send it. To explore without a report, choose **Try demo model** in the connection dialog. Generating replies requires an AI service. Live queries, calibration and model writes require Desktop.
 
 Continue to [Write DAX](#write-dax), [Transform data with Power Query](#transform-data-with-power-query) or [Analyze and verify results](#analyze-and-verify-results).

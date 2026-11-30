@@ -1,11 +1,23 @@
 from fastapi import APIRouter, HTTPException
 
 from ..engine.llm.base import user
-from ..schemas import LanguagePreference, LayoutInput, LLMProfileInput, ReasoningInput, SettingsInput
+from ..schemas import (
+    LanguagePreference,
+    LayoutInput,
+    LLMProfileInput,
+    ReasoningInput,
+    SettingsInput,
+    ThemePreference,
+)
 
 
 def saved_language(db):
     return db.one("SELECT language FROM ui_language WHERE id=1") or {"language": "zh-CN"}
+
+
+def saved_theme(db):
+    row = db.one("SELECT theme FROM ui_theme WHERE id=1")
+    return row["theme"] if row else "light"
 
 
 def preference_routes(db, settings):
@@ -18,6 +30,15 @@ def preference_routes(db, settings):
     @router.put("/ui/language")
     def save_language(body: LanguagePreference):
         db.execute("INSERT OR REPLACE INTO ui_language (id,language) VALUES (1,?)", (body.language,))
+        return body
+
+    @router.get("/ui/theme")
+    def get_theme():
+        return {"theme": saved_theme(db)}
+
+    @router.put("/ui/theme")
+    def save_theme(body: ThemePreference):
+        db.execute("INSERT OR REPLACE INTO ui_theme (id,theme) VALUES (1,?)", (body.theme,))
         return body
 
     @router.get("/ui/layout")

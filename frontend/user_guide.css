@@ -49,7 +49,7 @@ dialog:has(#user-guide) #modal-eyebrow:empty {
   color: var(--text-muted);
 }
 .guide-search:focus-within {
-  outline: 2px solid #bd9126;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 .guide-search .icon {
@@ -82,15 +82,15 @@ dialog:has(#user-guide) #modal-eyebrow:empty {
   font-size: var(--font-ui);
 }
 .guide-chapters button:hover {
-  background: #f2f4f6;
+  background: var(--surface-muted);
 }
 .guide-chapters button[aria-current] {
-  background: #fff3cf;
-  color: #695017;
+  background: var(--accent-soft);
+  color: var(--text-warning);
   font-weight: 600;
 }
 .guide-chapters button:focus-visible {
-  outline: 2px solid #aa8224;
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 .guide-reading {
@@ -116,7 +116,7 @@ dialog:has(#user-guide) #modal-eyebrow:empty {
   text-underline-offset: 2px;
 }
 .guide-reading [data-guide-match] {
-  background: #fff4d5;
+  background: var(--accent-soft);
 }
 .guide-actions {
   display: flex;

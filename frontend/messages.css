@@ -9,9 +9,9 @@
 
 .analysis-evidence {
   margin: 12px 0 12px 34px;
-  border: 1px solid #dfe7e4;
+  border: 1px solid var(--success-border);
   border-radius: 8px;
-  background: #fbfdfc;
+  background: var(--success-surface);
   overflow: hidden;
 }
 .analysis-evidence > summary {
@@ -44,14 +44,14 @@
   height: 14px;
 }
 .analysis-evidence-body {
-  border-top: 1px solid #e4eae7;
+  border-top: 1px solid var(--success-border);
   padding: 13px;
   color: var(--text-secondary);
   font-size: var(--font-ui);
 }
 .analysis-evidence.failed {
-  border-color: #eddfd7;
-  background: #fffaf7;
+  border-color: var(--danger-border);
+  background: var(--danger-surface);
 }
 .analysis-evidence.failed > summary {
   color: var(--text-danger);
@@ -65,23 +65,23 @@
 .analysis-result-table {
   max-height: 320px;
   overflow: auto;
-  border: 1px solid #e3e9e5;
+  border: 1px solid var(--success-border);
   border-radius: 6px;
 }
 .analysis-result-table table {
   width: 100%;
   border-collapse: collapse;
   font-size: var(--font-ui);
-  background: #fff;
+  background: var(--surface);
 }
 .analysis-result-table :is(th, td) {
   text-align: left;
   padding: 9px 11px;
-  border-bottom: 1px solid #e7ece9;
+  border-bottom: 1px solid var(--success-border);
   white-space: nowrap;
 }
 .analysis-result-table th {
-  background: #f0f5f2;
+  background: var(--success-soft);
   font-weight: 550;
   position: sticky;
   top: 0;
@@ -137,11 +137,11 @@
   color: var(--text-muted);
 }
 .calibration-filter {
-  border: 1px solid #e3e8ee;
+  border: 1px solid var(--border);
   border-radius: 8px;
   padding: 12px 15px;
   margin: 12px 0;
-  background: #fbfcfd;
+  background: var(--surface-subtle);
 }
 .filter-heading {
   display: flex;
@@ -166,7 +166,7 @@
 .calibration-target {
   margin-top: 24px;
   padding-top: 20px;
-  border-top: 1px solid #e4e9ee;
+  border-top: 1px solid var(--border);
   color: var(--text-secondary);
   font-size: var(--font-body);
 }
@@ -192,7 +192,7 @@
 }
 .message-content :is(h1, h2, h3, h4, h5, h6) {
   font-weight: 600;
-  color: #303c49;
+  color: var(--ink);
   line-height: 1.55;
   margin: 26px 0 12px;
 }
@@ -202,12 +202,12 @@
 .message-content h2 {
   font-size: 18px;
   padding-bottom: 9px;
-  border-bottom: 1px solid #e7ebef;
+  border-bottom: 1px solid var(--border);
 }
 .message-content h3 {
   font-size: 16px;
   padding-bottom: 8px;
-  border-bottom: 1px solid #edf0f3;
+  border-bottom: 1px solid var(--border);
 }
 .message-content h4 {
   font-size: 14px;
@@ -221,7 +221,7 @@
   margin: 10px 0 14px;
 }
 .message-content strong {
-  color: #364553;
+  color: var(--ink);
   font-weight: 600;
 }
 .message-content :is(ol, ul) {
@@ -263,8 +263,8 @@
   list-style-type: circle;
 }
 .message-content blockquote {
-  border-left: 3px solid #d8bf75;
-  background: #fcfaf3;
+  border-left: 3px solid var(--accent-border-strong);
+  background: var(--accent-surface);
   color: var(--text-success);
   margin: 16px 0;
   padding: 10px 16px;
@@ -278,13 +278,13 @@
 }
 .message-content hr {
   border: 0;
-  border-top: 1px solid #e8edf1;
+  border-top: 1px solid var(--border);
   margin: 24px 0;
 }
 .message-content :not(pre) > code {
   font-size: 0.88em;
   padding: 2px 5px;
-  background: #f0f3f5;
+  background: var(--surface-muted);
   color: var(--text-secondary);
   border-radius: 4px;
   box-decoration-break: clone;
@@ -305,7 +305,7 @@
 .markdown-table {
   overflow-x: auto;
   margin: 16px 0 22px;
-  border: 1px solid #e2e7ec;
+  border: 1px solid var(--border);
   border-radius: 7px;
 }
 .markdown-table table {
@@ -315,21 +315,21 @@
   font-size: var(--font-body);
 }
 .markdown-table :is(th, td) {
-  border-bottom: 1px solid #e7ebef;
+  border-bottom: 1px solid var(--border);
   text-align: left;
   padding: 10px 12px;
   vertical-align: top;
 }
 .markdown-table th {
-  background: #f5f7f9;
-  color: #43525f;
+  background: var(--surface-muted);
+  color: var(--text-secondary);
   font-weight: 600;
 }
 .markdown-table tr:last-child td {
   border-bottom: 0;
 }
 .markdown-table tbody tr:nth-child(even) {
-  background: #fafbfc;
+  background: var(--surface-subtle);
 }
 .markdown-table .md-align-center {
   text-align: center;

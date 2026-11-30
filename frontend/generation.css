@@ -11,9 +11,9 @@
   padding: 0;
 }
 .stop-button {
-  border: 1px solid #e3e7ec;
+  border: 1px solid var(--border);
   border-radius: 7px;
-  background: #fff;
+  background: var(--surface);
   color: var(--text-warning);
   cursor: pointer;
 }
@@ -22,12 +22,12 @@
   height: 18px;
 }
 .stop-button:hover:not(:disabled) {
-  background: #fff8df;
-  border-color: #d9bb56;
+  background: var(--accent-soft);
+  border-color: var(--accent-border-strong);
 }
 .stop-button:disabled {
   color: var(--text-muted);
-  background: #f7f8fa;
+  background: var(--surface-muted);
   cursor: default;
   opacity: 0.65;
 }

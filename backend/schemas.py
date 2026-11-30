@@ -12,6 +12,10 @@ class LanguagePreference(BaseModel):
     language: Language
 
 
+class ThemePreference(BaseModel):
+    theme: Literal["light", "dark"]
+
+
 class LayoutInput(BaseModel):
     context_width: int | None = Field(default=None, ge=240, le=520, strict=True)
     sidebar_width: int | None = Field(default=None, ge=215, le=400, strict=True)

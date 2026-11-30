@@ -16,7 +16,7 @@
   border-radius: 7px;
   display: grid;
   place-items: center;
-  background: #f7efce;
+  background: var(--accent-soft);
   color: var(--text-warning);
 }
 .message-avatar .icon {
@@ -24,7 +24,7 @@
   height: 14px;
 }
 .message.user .message-avatar {
-  background: #edf1f3;
+  background: var(--surface-muted);
   color: var(--text-muted);
 }
 .message-content {
@@ -46,17 +46,17 @@
 }
 .message-content code {
   font-family: Consolas, 'Cascadia Code', monospace;
-  background: #eff1f5;
+  background: var(--surface-muted);
   padding: 2px 4px;
   border-radius: 3px;
   font-size: var(--font-ui);
   color: var(--text-secondary);
 }
 .code-block {
-  border: 1px solid #e3e7ec;
+  border: 1px solid var(--border);
   border-radius: 8px;
   margin: 13px 0;
-  background: #f7f9fa;
+  background: var(--code-surface);
   overflow: hidden;
 }
 .code-heading {
@@ -64,7 +64,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 7px 11px;
-  background: #f0f3f6;
+  background: var(--surface-muted);
   color: var(--text-muted);
   font-size: var(--font-caption);
   letter-spacing: 1px;
@@ -98,21 +98,21 @@
 }
 .validation-card {
   margin: 12px 0 12px 34px;
-  border: 1px solid #dfe7e1;
+  border: 1px solid var(--success-border);
   border-radius: 8px;
   padding: 12px 13px;
-  background: #f8fbf9;
+  background: var(--success-surface);
   font-size: var(--font-caption);
   color: var(--text-success);
 }
 .validation-card.warning {
-  background: #fffcf3;
-  border-color: #ece4ca;
+  background: var(--accent-surface);
+  border-color: var(--accent-border);
   color: var(--text-warning);
 }
 .validation-card.failed {
-  background: #fdf7f6;
-  border-color: #eddddd;
+  background: var(--danger-surface);
+  border-color: var(--danger-border);
   color: var(--text-danger);
 }
 .validation-top {
@@ -127,15 +127,15 @@
 .validation-badge {
   margin-left: auto;
   font-size: var(--font-caption);
-  background: #edf3ef;
+  background: var(--success-soft);
   padding: 3px 6px;
   border-radius: 4px;
 }
 .warning .validation-badge {
-  background: #f8efcf;
+  background: var(--accent-soft);
 }
 .failed .validation-badge {
-  background: #f5e7e4;
+  background: var(--danger-soft);
 }
 .validation-detail {
   margin: 8px 0;
@@ -146,8 +146,8 @@
   display: flex;
   align-items: center;
   gap: 5px;
-  background: white;
-  border: 1px solid #dfe6df;
+  background: var(--surface);
+  border: 1px solid var(--success-border);
   border-radius: 4px;
   font-size: var(--font-caption);
   padding: 6px 9px;

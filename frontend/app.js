@@ -1,4 +1,5 @@
 import { language, mountLanguage, serviceText, tr } from './i18n.js';
+import { mountTheme } from './theme.js';
 import { icon, hydrateIcons } from './icons.js';
 import { createConversationView } from './conversation_view.js';
 import { escapeHtml as esc } from './html.js';
@@ -33,6 +34,10 @@ mountLanguage(document, {
     contextLayout.render();
     document.dispatchEvent(new document.defaultView.Event('languagechange'));
   },
+});
+mountTheme(document, {
+  save: (theme) => api('/ui/theme', { method: 'PUT', body: JSON.stringify({ theme }), keepalive: true }),
+  onError: (message) => toast(message, true),
 });
 const workspace = createWorkspaces();
 const codeTools = createCodeTools($('#code-reader'), { onNotice: toast });

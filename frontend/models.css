@@ -24,12 +24,12 @@
   padding: 16px;
   border: 1px solid var(--border);
   border-radius: 9px;
-  background: #fcfcfd;
+  background: var(--panel);
   min-width: 0;
 }
 .llm-profile.active {
-  border-color: #e4d39a;
-  background: #fffdf5;
+  border-color: var(--accent-border);
+  background: var(--accent-surface);
 }
 .llm-profile-heading {
   display: flex;
@@ -46,7 +46,7 @@
 .llm-badge {
   font-size: var(--font-caption);
   color: var(--text-warning);
-  background: #f9efcb;
+  background: var(--accent-soft);
   border-radius: 4px;
   padding: 4px 7px;
   white-space: nowrap;
@@ -88,7 +88,7 @@
   gap: 3px;
   border: 1px solid var(--border);
   border-radius: 7px;
-  background: #fff;
+  background: var(--surface);
 }
 .llm-reasoning-option {
   padding: 7px 12px;
@@ -102,12 +102,12 @@
   white-space: nowrap;
 }
 .llm-reasoning-option[aria-pressed='true'] {
-  background: #e8f3ed;
+  background: var(--success-soft);
   color: var(--text-success);
   font-weight: 600;
 }
 .llm-reasoning-option[data-reasoning-level='high'][aria-pressed='true'] {
-  background: #fbefd8;
+  background: var(--accent-soft);
   color: var(--text-warning);
 }
 .llm-reasoning-option:focus-visible {
@@ -147,7 +147,7 @@
 }
 .llm-delete-confirm {
   margin-top: 12px;
-  border-top: 1px solid #ecdfda;
+  border-top: 1px solid var(--danger-border);
   padding-top: 6px;
   color: var(--text-danger);
   font-size: var(--font-ui);
@@ -160,26 +160,26 @@
 }
 .danger-button {
   color: var(--text-danger);
-  border-color: #e6ccc6;
+  border-color: var(--danger-border);
 }
 .model-feedback {
   font-size: var(--font-ui);
   line-height: 1.8;
   color: var(--text-success);
   padding: 10px 12px;
-  background: #f2f8f4;
-  border: 1px solid #deebe2;
+  background: var(--success-surface);
+  border: 1px solid var(--success-border);
   border-radius: 6px;
   overflow-wrap: anywhere;
 }
 .model-feedback.error {
   color: var(--text-danger);
-  background: #fdf5f3;
-  border-color: #ecd9d2;
+  background: var(--danger-surface);
+  border-color: var(--danger-border);
 }
 .model-feedback.pending {
   color: var(--text-secondary);
-  background: #f5f7f9;
+  background: var(--surface-muted);
   border-color: var(--border);
 }
 .model-editor-actions {
@@ -252,7 +252,7 @@ dialog.model-settings-modal[open] {
 .model-advanced {
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: #fafbfc;
+  background: var(--surface-subtle);
   margin: 20px 0 14px;
 }
 .model-advanced > summary {
@@ -282,7 +282,7 @@ dialog.model-settings-modal[open] {
   transform: rotate(180deg);
 }
 .model-advanced > summary:focus-visible {
-  outline: 2px solid #9b7c27;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
   border-radius: 6px;
 }
@@ -298,7 +298,7 @@ dialog.model-settings-modal[open] {
   padding-top: 14px;
   margin-top: 10px;
   border-top: 1px solid var(--border);
-  background: #fff;
+  background: var(--surface);
 }
 .model-editor-footer .model-feedback {
   margin: 0 0 10px;
