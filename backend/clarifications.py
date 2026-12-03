@@ -15,6 +15,7 @@ class ClarificationOption(BaseModel):
     label: str = Field(min_length=1, max_length=100)
     value: str = Field(min_length=1, max_length=1000)
     detail: str = Field(default='', max_length=240)
+    recommendation: str | None = Field(default=None, max_length=240)
 
 
 class ClarificationQuestion(BaseModel):
@@ -35,8 +36,10 @@ class ClarificationQuestion(BaseModel):
 QUESTION_RULES = '''口径讨论规则：每轮只确认一个最影响分析的问题，等待用户回答后再确认下一项。
 不要在同一问题里同时追问费用分类、成本中心、年份和指标；不要把多个问题塞进 context 或选项。
 提供 2～4 个围绕同一口径的可选项，用用户能读懂的标签说明差异。value 写完整含义，detail 可注明真实字段引用。
+当一个选项最符合本次需求且有明确依据时，仅在该选项的 recommendation 写一句给业务用户的推荐理由，说明选择后会统计哪些数据或怎样符合用户要求。依据限于用户原话、已确认的业务定义或已核实的模型事实。依据不足、多个选项同样合理时省略 recommendation。推荐仍需用户确认。
+筛选原值命中多个字段时，用户指定或已确认的口径优先。根据模型中已核实的基数和筛选方向，优先推荐有效一对多关系中能把筛选传到其他候选表的“一”端字段。该字段可以是表中的普通属性，筛选通过关联键传递。同在“一”端的多个字段仍需结合业务依据区分。
 选项只是候选口径，不得将猜测的分类值说成模型实际存在的值；无法确认的值留给用户补充。
-用户可选择一项并补充，也可完全自定义。不得默认替用户选择，不得在等待确认时执行分析查询。
+用户可选择一项并补充，也可完全自定义。后续只沿用用户实际确认的口径，不得把推荐当作选择，不得在等待确认时执行分析查询。
 从历史中继承用户已明确和已确认的内容，不重复追问，不改动前面确认的条件；如果信息已足够，直接查询，不强行提问。
 context 只简短说明用户已提供的信息；question 只问本轮这一项，不预告一连串后续问题。'''
 
@@ -57,8 +60,10 @@ def make_card(question, ctx):
         question = ClarificationQuestion(topic=wording('分析指标', 'Metric'),
             question=wording('这次分析希望采用哪个指标口径？', 'Which metric should this analysis use?'), options=options)
     card = question.model_dump()
+    conflicting_advice = sum(bool(o['recommendation']) for o in card['options']) > 1
     for index, option in enumerate(card['options']):
         option['id'] = chr(65 + index) if index < 26 else str(index + 1)
+        option['recommendation'] = '' if conflicting_advice else option['recommendation'] or ''
     card['answered'] = False
     return card
 
@@ -71,6 +76,8 @@ def card_markdown(card):
         line = f"- **{option['id']}. {option['label']}**" + wording('：', ': ') + option['value']
         if option['detail']:
             line += wording('（', ' (') + option['detail'] + wording('）', ')')
+        if option.get('recommendation'):
+            line += '\n  ' + wording('推荐此选项。', 'Recommended. ') + option['recommendation']
         lines.append(line)
     return '\n'.join(lines) + wording('\n\n可选择一项并补充说明，也可以直接填写自定义口径。',
                                      '\n\nChoose an option, add details or enter your own definition.')

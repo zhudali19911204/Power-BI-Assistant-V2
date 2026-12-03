@@ -10,7 +10,7 @@ from fastapi import HTTPException
 
 from .cancellation import GenerationCancelled, check_cancelled, current_cancellation
 from .database import encode, now
-from .reports import same_report, normalize_name
+from .reports import complete_relationship_cardinalities, same_report, normalize_name
 
 logger = logging.getLogger(__name__)
 
@@ -23,10 +23,13 @@ def transport_disconnected(exc):
 
 
 def connection_schema(context):
-    # Remove only Column.cardinality hints; a real table/field named "cardinality"
-    # is still part of the schema and must never disappear from verification.
+    # Distinct-value counts can change on refresh. Keep actual object names and
+    # known relationship cardinalities in the verified schema.
     context={**context,'tables':{name:[{k:v for k,v in column.items() if k!='cardinality'}
                                       for column in columns] for name,columns in context.get('tables',{}).items()}}
+    if 'relationships' in context:
+        context['relationships'] = [{k: v for k, v in r.items() if k != 'cardinality' or v is not None}
+                                    for r in context['relationships']]
     def ordered(value):
         if isinstance(value,dict):return {k:ordered(v) for k,v in sorted(value.items())}
         if isinstance(value,list):return sorted((ordered(v) for v in value),key=encode)
@@ -36,6 +39,24 @@ def connection_schema(context):
 
 def connection_digest(context):
     return hashlib.sha256(connection_schema(context).encode()).hexdigest()
+
+
+def matching_snapshot(saved, current, released_digest=None):
+    """Keep the original snapshot identity when Desktop supplies previously unavailable cardinalities."""
+    if released_digest:
+        if connection_digest(current) == released_digest:
+            return current
+        # Older released snapshots retained only a digest of the original relationship fields.
+        legacy = {**current, 'relationships': [{k: v for k, v in r.items() if k != 'cardinality'}
+                                               for r in current['relationships']]}
+        return current if connection_digest(legacy) == released_digest else None
+    if saved is None:
+        return None
+    old_relations = saved.get('relationships', [])
+    relations = complete_relationship_cardinalities(old_relations, current.get('relationships', []))
+    if relations is not old_relations:
+        saved = {**saved, 'relationships': relations}
+    return saved if connection_schema(saved) == connection_schema(current) else None
 
 
 RELEASED_DETAIL = '旧模型快照已释放，历史对话和结果仍保留。请打开对应报表，点击“同步模型”后继续。'
@@ -147,9 +168,10 @@ class DesktopReconnector:
                     instance, report = self.target(model, instances, reports)
                     current = load(instance.port)
                     check_cancelled()
-                    if connection_schema(asdict(current)) != connection_schema(model['context']):
+                    compatible = matching_snapshot(model['context'], asdict(current))
+                    if compatible is None:
                         raise ConnectionIssue('changed', '模型结构已变化，请点击右侧“同步模型”，同步后可在当前对话继续')
-                    self.bind(model, instance, report)
+                    self.bind(model, instance, report, enriched=compatible if compatible is not model['context'] else None)
                     self.healthy(model_id)
                     return service.get(model_id), current
                 except GenerationCancelled: raise
@@ -168,13 +190,15 @@ class DesktopReconnector:
             self.update(model_id, issue.state, issue.detail, retry_in=retry)
             raise issue
 
-    def bind(self, model, instance, report, *, connection=None):
+    def bind(self, model, instance, report, *, connection=None, enriched=None):
         service = self.service
         previous = model.get('report', {})
         report = {**previous, **report, 'engine_pid': getattr(instance, 'pid', None), 'engine_port': instance.port}
         if not report.get('path') and previous.get('path'):report['path']=previous['path']
         changed_engine = (instance.port != model['port'] or previous.get('engine_pid') != report['engine_pid'])
         with nullcontext(connection) if connection is not None else service.db.connection() as db:
+            if enriched is not None:
+                db.execute('UPDATE models SET context=? WHERE id=?', (encode(enriched), model['id']))
             if instance.port != model['port']:
                 db.execute('UPDATE models SET port=? WHERE id=?', (instance.port, model['id']))
             if report.get('name') and report['name']!=model['name']:

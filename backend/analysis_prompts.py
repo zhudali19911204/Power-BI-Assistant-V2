@@ -60,7 +60,7 @@ SUMMARIZECOLUMNS 的筛选参数必须是表表达式，如 TREATAS({{筛选值}
 按原词查值时：{{"scope_checks":[{{"term":"第一个原值","candidates":[{{"table":"真实维表","column":"候选字段","basis":"该原值的具体候选依据"}}]}},{{"term":"第二个原值","candidates":[{{"table":"真实维表","column":"候选字段","basis":"该原值的具体候选依据"}}]}}],"queries":[]}}
 采用证据时：{{"scope_resolutions":[{{"field":"F2","value":"该字段返回的完整原值","basis":"支持选择该字段的具体原话、有效定义或度量依据"}}],"scope":"指标与单位：实际度量和单位\\n类别映射：\\n类别名称：采用的字段、完整原值及依据","queries":[{{"title":"查询标题","dax":"EVALUATE ..."}}]}}
 需要字段样例或模糊搜索时：{{"field_checks":[{{"table":"真实表名", "column":"真实分类字段", "search_terms":["人员","personnel"], "reason":"寻找其他实际分类写法"}}], "queries":[], "clarification":null}}
-需确认时：{{"scope":"", "clarification":{{"topic":"本轮唯一口径主题", "question":"只针对这一主题的一个问题？", "context":"已知信息，可留空", "options":[{{"label":"候选口径一", "value":"这个选项的完整含义", "detail":"真实字段依据或需补充的内容"}},{{"label":"候选口径二", "value":"第二个候选口径的完整含义", "detail":""}}]}}, "queries":[]}}
+需确认时：{{"scope":"", "clarification":{{"topic":"本轮唯一口径主题", "question":"只针对这一主题的一个问题？", "context":"已知信息，可留空", "options":[{{"label":"候选口径一", "value":"这个选项的完整含义", "detail":"真实字段依据或需补充的内容"}},{{"label":"候选口径二", "value":"第二个候选口径的完整含义", "detail":"", "recommendation":"可选，仅在有依据推荐此项时说明选择它对本次统计的具体作用"}}]}}, "queries":[]}}
 {structure}"""
 
 

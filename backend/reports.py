@@ -9,6 +9,24 @@ import subprocess
 from .database import encode
 
 
+def complete_relationship_cardinalities(saved, observed):
+    """Fill missing facts on the same relationship; never replace an already known cardinality."""
+    if all(r.get('cardinality') for r in saved):
+        return saved
+    identity = ('from_table', 'from_column', 'to_table', 'to_column', 'cross_filter', 'is_active')
+    readings = {}
+    for r in observed:
+        if 'cardinality' in r:
+            readings.setdefault(tuple(r.get(k) for k in identity), set()).add(r['cardinality'])
+    result = []
+    for r in saved:
+        values = readings.get(tuple(r.get(k) for k in identity), set())
+        if not r.get('cardinality') and len(values) == 1:
+            r = {**r, 'cardinality': next(iter(values))}
+        result.append(r)
+    return saved if result == saved else result
+
+
 def canonical(value):
     if isinstance(value, dict):
         return {k: canonical(v) for k, v in sorted(value.items()) if k != 'cardinality'}

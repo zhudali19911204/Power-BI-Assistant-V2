@@ -9,10 +9,11 @@ from backend.analysis_protocol import PlanFormatError, parse_plan, validate_acti
 from backend.app import create_app
 from backend.database import encode, now
 from backend.cancellation import GenerationCancelled
-from backend.engine.context.base import Column, Measure, ModelContext
+from backend.engine.context.base import Column, Measure, ModelContext, Relationship
 from backend.fields import FieldCheck, field_ref
 from backend.field_discovery import cached_check
-from backend.scope_checks import ScopeCheck, candidate_probes, identifier_lists, independent_scope_checks, missing_filter_values, read_scope_batch
+from backend.language import language_scope
+from backend.scope_checks import ScopeCheck, candidate_probes, identifier_lists, independent_scope_checks, missing_filter_values, read_scope_batch, recommend_filter_option
 from tests.test_analysis import Provider, mock_scope_reads, plan, result, send
 from tests.test_clarifications import clarify, latest, reply
 from tests.test_field_discovery import profile
@@ -28,11 +29,12 @@ BUSINESS_DAX = '''EVALUATE SUMMARIZECOLUMNS(TREATAS({"0887"}, 'Dim_Cost Center'[
 
 
 @pytest.fixture
-def case(tmp_path, monkeypatch):
+def case(tmp_path, monkeypatch, request):
     app = create_app(tmp_path)
     cols = {CC: ['CC Number', 'Legal Entity', 'Name', 'City', 'Active', 'CC Cluster Number'],
             CE: ['Class 1', 'Class 2', 'Class 3I', 'CE Category'], 'Dim_Plant': ['Company Code']}
-    ctx = ModelContext(tables={t: [Column(n, 'string', t) for n in names] for t, names in cols.items()})
+    ctx = ModelContext(tables={t: [Column(n, 'string', t) for n in names] for t, names in cols.items()},
+                       relationships=getattr(request, 'param', []))
     model = app.state.powerbi.save('test report', 'desktop', 50100, ctx)
     semantic = app.state.semantics.ensure(model, ctx)
     semantic.update(status='ready', coverage=len(semantic['entries']))
@@ -87,6 +89,7 @@ def test_conflicting_hits_ask_only_about_the_organization_then_resume(case, monk
     card = msg['clarification']
     assert '0887' in card['question'] and 'overhead' not in card['question'].lower()
     assert [o['label'] for o in card['options']][:2] == ['CC Number · 0887','Legal Entity · 0887']
+    assert not any(o['recommendation'] for o in card['options'])
     assert 'Overhead' not in card['context']
     provider = Provider([plan(BUSINESS_DAX), '125 [Q1]'])
     monkeypatch.setattr(s.app.state.settings,'provider',lambda:provider)
@@ -96,6 +99,158 @@ def test_conflicting_hits_ask_only_about_the_organization_then_resume(case, monk
         {'literal':'0887','table_name':CC,'column_name':'Legal Entity'}]
     prior=s.client.get(f"/api/conversations/{s.conv['id']}/messages").json()[1]
     assert [r['column'] for r in prior['field_previews'] if r.get('confirmed_value')=='0887']==['Legal Entity']
+
+
+@pytest.mark.parametrize('case', [
+    [Relationship(CC, 'Legal Entity', 'Dim_Plant', 'Company Code')],
+    [Relationship(CC, 'CC Number', 'Dim_Plant', 'Company Code', cardinality='many-to-one')],
+], indirect=True)
+def test_related_filter_is_recommended_on_new_and_pending_cards_and_user_can_choose_the_other(case, monkeypatch):
+    s = case
+    fields = [(CC, 'Legal Entity'), ('Dim_Plant', 'Company Code')]
+    for table, column in fields:
+        s.values[field_ref(table, column)] = ['0257']
+    scope = {'term': '0257', 'candidates': [{'table': t, 'column': c} for t, c in fields]}
+    events = s.run([encode({'scope_checks': [scope]})], text='分析 0257 的费用')
+    message = latest(s.client, s.conv)
+    card = message['clarification']
+    assert card == next(e['clarification'] for e in events if e['type'] == 'clarification')
+    recommended = [o for o in card['options'] if o['recommendation']]
+    assert len(recommended) == 1 and recommended[0]['id'] == 'B'
+    assert CC in recommended[0]['recommendation'] and '0257' in recommended[0]['recommendation']
+    assert not s.amounts and not s.app.state.semantics.bindings(s.conv['id']) and len(s.provider.calls) == 1
+
+    db = s.app.state.db
+    saved = json.loads(db.one('SELECT payload FROM message_clarifications WHERE message_id=?', (message['id'],))['payload'])
+    saved['_field_sources'].pop('recommendation_version')
+    for option in saved['options']:
+        if s.ctx.relationships[0].cardinality:
+            option['recommendation'] = ''  # Previous rule missed a relationship on another column.
+        else:
+            option.pop('recommendation')
+    original = encode(saved)
+    saved['_field_sources']['source'][1] = 'different snapshot'
+    db.execute('UPDATE message_clarifications SET payload=? WHERE message_id=?', (encode(saved), message['id']))
+    assert not any(o.get('recommendation') for o in latest(s.client, s.conv)['clarification']['options'])
+    db.execute('UPDATE message_clarifications SET payload=? WHERE message_id=?', (original, message['id']))
+    observed = message['field_previews'][0]
+    missing = {**observed, 'profile': {**observed['profile'], 'values': []}}
+    db.execute('UPDATE field_observations SET result=? WHERE id=?', (encode(missing), observed['id']))
+    assert not any(o.get('recommendation') for o in latest(s.client, s.conv)['clarification']['options'])
+    db.execute('UPDATE field_observations SET result=? WHERE id=?', (encode(observed), observed['id']))
+    assert latest(s.client, s.conv)['clarification'] == card
+
+    dax = f'EVALUATE SUMMARIZECOLUMNS(TREATAS({{"0257"}}, {field_ref(*fields[0])}), "Amount", 125)'
+    monkeypatch.setattr(s.app.state.settings, 'provider', lambda: Provider([plan(dax), '125 [Q1]']))
+    assert reply(s.client, s.conv, message, option='A').status_code == 200 and s.amounts == [dax]
+    assert s.app.state.semantics.bindings(s.conv['id']) == [{'literal': '0257', 'table_name': CC, 'column_name': 'Legal Entity'}]
+    answered = s.client.get(f"/api/conversations/{s.conv['id']}/messages").json()[1]['clarification']
+    assert answered['answered'] and not any(o.get('recommendation') for o in answered['options'])
+
+
+@pytest.mark.parametrize('relationship', [None, Relationship('Lines', 'Code', 'Codes', 'Code', is_active=False),
+    Relationship('Lines', 'Code', 'Codes', 'Code', cross_filter='both'), Relationship('Lines', 'Other', 'Codes', 'Code')])
+def test_field_names_and_ambiguous_relationships_cannot_recommend_an_option(relationship):
+    choices = {k: {'table': t, 'column': 'Code', 'value': 'K501'} for k, t in [('A', 'Lines'), ('B', 'Codes')]}
+    card = {'options': [{'id': key} for key in choices]}
+    recommend_filter_option(card, 'K501', choices, [relationship] if relationship else [])
+    assert not any(o['recommendation'] for o in card['options'])
+
+
+def test_cost_center_attribute_on_one_side_filters_through_separate_key_and_overrides_only_weaker_evidence():
+    choices = {'A': {'table': 'Fact_PE_Act', 'column': 'Cost Center', 'value': '44200'},
+               'B': {'table': CC, 'column': 'CC Number', 'value': '44200'},
+               'C': {'table': 'Notes', 'column': 'Code', 'value': '44200'}}
+    rels = [Relationship(fact, 'Cost Center Key', CC, 'Cost Center Key', cardinality='many-to-one')
+            for fact in ('Fact_PE_Act', 'Fact_PE_Budget', 'Fact_PE_FC')]
+    card = {'options': [{'id': key} for key in choices] + [{'id': 'D'}]}
+    recommend_filter_option(card, '44200', choices, rels)
+    preferred = [o for o in card['options'] if o['recommendation']]
+    assert len(preferred) == 1 and preferred[0]['id'] == 'B'
+    assert all(term in preferred[0]['recommendation'] for term in ('一对多', '44200', 'Fact_PE_Act', '3 张关联表'))
+    assert 'Notes' not in preferred[0]['recommendation']
+    prior = [{'literal': '44200', 'table_name': 'Fact_PE_Act', 'column_name': 'Cost Center'}]
+    recommend_filter_option(card, '44200', choices, rels, prior)
+    assert [o['id'] for o in card['options'] if o['recommendation']] == ['A']
+    choices['D'] = {'table': CC, 'column': 'Other Number', 'value': '44200'}
+    recommend_filter_option(card, '44200', choices, rels)
+    assert not any(o['recommendation'] for o in card['options'])
+
+
+@pytest.mark.parametrize('relationship,expected', [
+    (Relationship('Lines', 'FK', 'Lookup', 'PK', cardinality='many-to-one'), 'B'),
+    (Relationship('Lines', 'FK', 'Lookup', 'PK', 'both', cardinality='many-to-one'), 'B'),
+    (Relationship('Lookup', 'PK', 'Lines', 'FK', 'both', cardinality='one-to-many'), 'B'),
+    (Relationship('Lookup', 'PK', 'Lines', 'FK', 'single', cardinality='one-to-many'), None),
+    (Relationship('Lines', 'FK', 'Lookup', 'PK', is_active=False, cardinality='many-to-one'), None),
+    (Relationship('Lines', 'FK', 'Lookup', 'PK', cardinality='many-to-many'), None),
+    (Relationship('Lines', 'FK', 'Lookup', 'PK', cardinality='one-to-one'), None),
+    (Relationship('Lines', 'FK', 'Lookup', 'PK'), None),
+])
+def test_recommendation_observes_cardinality_and_filter_direction(relationship, expected):
+    choices = {k: {'table': t, 'column': 'Number', 'value': '0442'} for k, t in [('A', 'Lines'), ('B', 'Lookup')]}
+    card = {'options': [{'id': key} for key in choices]}
+    with language_scope('en'):
+        recommend_filter_option(card, '0442', choices, [relationship])
+    assert [o['id'] for o in card['options'] if o['recommendation']] == ([expected] if expected else [])
+    if expected:
+        assert 'one side' in card['options'][1]['recommendation'] and '0442' in card['options'][1]['recommendation']
+
+
+def test_one_side_chains_reach_detail_rows_and_equally_plausible_dimensions_tie():
+    choices = {k: {'table': t, 'column': 'Code', 'value': '0442'} for k, t in
+               [('A', 'Lines'), ('B', 'Region'), ('C', 'Centers')]}
+    card = {'options': [{'id': key} for key in choices]}
+    rels = [Relationship('Lines', 'CenterKey', 'Centers', 'Key', cardinality='many-to-one'),
+            Relationship('Centers', 'RegionKey', 'Region', 'Key', cardinality='many-to-one')]
+    recommend_filter_option(card, '0442', choices, rels)
+    assert [o['id'] for o in card['options'] if o['recommendation']] == ['B']
+    rels[1] = Relationship('Lines', 'RegionKey', 'Region', 'Key', cardinality='many-to-one')
+    recommend_filter_option(card, '0442', choices, rels)
+    assert not any(o['recommendation'] for o in card['options'])
+
+
+def test_recommendation_uses_only_confirmed_definitions_for_this_value():
+    choices = {k: {'table': t, 'column': 'Code', 'value': 'K501'} for k, t in [('A', 'Lines'), ('B', 'Codes')]}
+    card = {'options': [{'id': key} for key in choices]}
+    rels = [Relationship('Lines', 'Code', 'Codes', 'Code')]
+    prior = [{'literal': 'K505', 'table_name': 'Lines', 'column_name': 'Code'}]
+    rels.append(Relationship('Budget', 'Code', 'Codes', 'Code'))
+    entry = {'id': 'lines-code', 'kind': 'column', 'table': 'Lines', 'name': 'Code'}
+    rule = {'kind': 'term', 'scope': 'model', 'state': 'candidate', 'title': 'K501', 'aliases': [],
+            'filters': [{'object_id': entry['id'], 'values': ['K501']}]}
+    dictionary = {'entries': [entry], 'business_dictionary': {'items': [rule]}}
+    recommend_filter_option(card, 'K501', choices, rels, prior, dictionary)
+    assert not card['options'][0]['recommendation']
+    assert 'Lines' in card['options'][1]['recommendation'] and '2 张关联表' in card['options'][1]['recommendation']
+    rule['state'] = 'confirmed'
+    recommend_filter_option(card, 'K501', choices, rels, prior, dictionary)
+    assert '业务词典' in card['options'][0]['recommendation'] and not card['options'][1]['recommendation']
+    prior[0].update(literal='K501', table_name='Codes')
+    recommend_filter_option(card, 'K501', choices, rels, prior, dictionary)
+    assert not any(o['recommendation'] for o in card['options'])
+
+
+def test_explicit_field_for_this_value_precedes_relationship_advice_and_shared_names_stay_ambiguous():
+    choices = {k: {'table': t, 'column': 'Code', 'value': 'K501'} for k, t in [('A', 'Lines'), ('B', 'Codes')]}
+    card = {'options': [{'id': key} for key in choices]}
+    rels = [Relationship('Lines', 'Code', 'Codes', 'Code')]
+    recommend_filter_option(card, 'K501', choices, rels, user_text="""按 'Lines'[Code] = "K501" 汇总""")
+    assert '问题中' in card['options'][0]['recommendation'] and not card['options'][1]['recommendation']
+    with language_scope('en'):
+        recommend_filter_option(card, 'K501', choices, rels, user_text='Code K501')
+    assert not card['options'][0]['recommendation'] and 'limits Lines' in card['options'][1]['recommendation']
+
+
+def test_only_full_literal_match_is_recommended_over_a_longer_value():
+    choices = {'A': {'table': 'Codes', 'column': 'Category', 'value': 'Travel expenses'},
+               'B': {'table': 'Codes', 'column': 'Subcategory', 'value': 'Travel'}}
+    card = {'options': [{'id': key} for key in choices]}
+    recommend_filter_option(card, 'travel', choices, [])
+    assert not card['options'][0]['recommendation'] and '完整匹配' in card['options'][1]['recommendation']
+    choices['B']['value'] = 'Travel by train'
+    recommend_filter_option(card, 'travel', choices, [])
+    assert not any(o['recommendation'] for o in card['options'])
 
 
 def test_resumed_plan_can_repeat_the_selected_reference_without_another_read_or_retry(case, monkeypatch):

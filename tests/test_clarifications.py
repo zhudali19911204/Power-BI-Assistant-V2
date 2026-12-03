@@ -32,7 +32,11 @@ def latest(client, conv):
 
 def test_structured_question_is_persisted_with_choices_and_never_executes_a_query(setup, monkeypatch):
     app, client, conv = setup
-    provider = Provider([clarify(queries=[{'title': '不能在等待确认时执行', 'dax': 'EVALUATE ROW("x",1)'}])])
+    requested = question()
+    reason = '你要比较费用类别，选择这个字段可按类别汇总。'
+    requested['options'][0]['recommendation'] = reason
+    requested['options'][1]['recommendation'] = None
+    provider = Provider([clarify(requested, queries=[{'title': '不能在等待确认时执行', 'dax': 'EVALUATE ROW("x",1)'}])])
     monkeypatch.setattr(app.state.settings, 'provider', lambda: provider)
     def unexpected(*a):
         raise AssertionError('Must wait for the user')
@@ -41,15 +45,27 @@ def test_structured_question_is_persisted_with_choices_and_never_executes_a_quer
     card = next(e['clarification'] for e in events if e['type'] == 'clarification')
     assert card['question'] == question()['question']
     assert [option['id'] for option in card['options']] == ['A', 'B']
+    assert [o['recommendation'] for o in card['options']] == [reason, '']
     assert not card['answered']
     saved = latest(client, conv)
     assert saved['clarification'] == card and not saved['analysis']
     assert '按费用类别' in saved['content'] and '自定义口径' in saved['content']
     restarted = create_app(app.state.db.path.parent)
     assert restarted.state.chat.messages(conv['id'])[-1]['clarification'] == card
-    assert '按费用类别' in client.get(f"/api/conversations/{conv['id']}/export").text
+    assert reason in client.get(f"/api/conversations/{conv['id']}/export").text
     client.delete(f"/api/conversations/{conv['id']}")
     assert not app.state.db.all('SELECT * FROM message_clarifications')
+
+
+def test_conflicting_recommendations_leave_the_question_open(setup, monkeypatch):
+    app, client, conv = setup
+    requested = question()
+    for option in requested['options']:
+        option['recommendation'] = '推荐按这个字段汇总。'
+    monkeypatch.setattr(app.state.settings, 'provider', lambda: Provider([clarify(requested)]))
+    send(client, conv)
+    card = latest(client, conv)['clarification']
+    assert card and not card['answered'] and not any(o['recommendation'] for o in card['options'])
 
 
 def test_confirmation_is_one_question_per_turn_and_keeps_prior_confirmed_scope(setup, monkeypatch):

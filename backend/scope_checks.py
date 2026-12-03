@@ -20,6 +20,7 @@ from .values import exact_values
 
 Term = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 MAX_COMPARISONS_PER_READ = 36
+SCOPE_RECOMMENDATION_VERSION = 2
 
 
 class ScopeCandidate(CandidateField):
@@ -306,23 +307,168 @@ def question_scope(question, groups):
     return None
 
 
-def annotate_card(card, groups):
+def recommend_filter_option(card, term, matches, relationships, bindings=(), dictionary=None, *, user_text=''):
+    """Attach advice to a verified option without selecting it or creating a binding."""
+    options = {o['id']: o for o in card['options']}
+    for option in options.values():
+        option['recommendation'] = ''
+    if len(matches) < 2:
+        return
+    literal = term.casefold()
+    targets = {key: (m['table'], m['column'], m['value'].casefold()) for key, m in matches.items()}
+    if user_text:
+        named = []
+        for key, match in matches.items():
+            table, column = match['table'], match['column']
+            names, _ = _column_sources(table, column, matches.values(), {})
+            names.append(table + '[' + column.replace(']', ']]') + ']')
+            if _named_by_user(user_text, term, names):
+                named.append(key)
+        if named:
+            if len(named) == 1:
+                options[named[0]]['recommendation'] = wording(
+                    f'你在问题中为“{term}”写明了这个字段，选择它可按你给出的口径筛选。',
+                    f'Your request names this field for “{term}”. Choose it to apply the filter you specified.')
+            return
+    prior = {(b['table_name'], b['column_name'], literal) for b in bindings if b['literal'].casefold() == literal}
+    defined = {(t, c, v.casefold()) for t, c, v in confirmed_filters(dictionary or {}, term)}
+    confirmed = prior | defined
+    if confirmed:
+        known = [key for key, target in targets.items() if target in confirmed]
+        if len(confirmed) == len(known) == 1:
+            options[known[0]]['recommendation'] = (
+                wording(f'你在本次会话中已为“{term}”确认过这个字段，沿用它可保持统计口径一致。',
+                        f'You previously chose this field for “{term}” in this chat. Using it keeps the figures consistent.')
+                if prior else
+                wording(f'业务词典已确认“{term}”使用这个字段和取值，选择它可沿用报表的统一口径。',
+                        f'The business dictionary defines “{term}” with this field and value. Choose it to follow the report definition.'))
+        return
+    exact = [key for key, target in targets.items() if target[2] == literal]
+    if len(exact) == 1:
+        options[exact[0]]['recommendation'] = wording(
+            f'这个选项完整匹配你输入的“{term}”，可以按该原值筛选。',
+            f'This option matches the full value “{term}” you entered and can filter on that exact value.')
+        return
+    if not exact and len({target[2] for target in targets.values()}) != 1:
+        return
+    fields = {key: targets[key][:2] for key in (exact or targets)}
+    one_side = _one_side_filter(fields, relationships)
+    if one_side:
+        key, reached = one_side
+        value = matches[key]['value']
+        examples = reached & {table for table, _ in fields.values()} or reached
+        target = min(examples)
+        if len(target) > 48:
+            target = ''
+        if len(reached) == 1:
+            scope_zh = f'关联表（{target}）' if target else '关联的明细表'
+            scope_en = target or 'the related detail table'
+        else:
+            scope_zh = (f'{target} 等 ' if target else '') + f'{len(reached)} 张关联表'
+            scope_en = f'{len(reached)} related tables' + (f', including {target}' if target else '')
+        options[key]['recommendation'] = wording(
+            f'这个字段所在的表是一对多关系的“一”端。选中“{value}”后，{scope_zh}也会按这个值筛选。',
+            f'Choosing “{value}” on the one side filters {scope_en}.')
+        return
+    recommended = _shared_filter(fields, relationships)
+    if recommended:
+        key, related_count = recommended
+        value = matches[key]['value']
+        tables = {table for other, (table, _) in fields.items() if other != key}
+        target = next(iter(tables)) if len(tables) == 1 else ''
+        if len(target) > 64:
+            target = ''
+        if related_count > 1:
+            example_zh = f'{target} 等 ' if target else ''
+            example_en = f', including {target}' if target else ''
+            options[key]['recommendation'] = wording(
+                f'在这里选择“{value}”，{example_zh}{related_count} 张关联表都会按这个值筛选，便于按同一口径汇总。',
+                f'Choosing “{value}” filters {related_count} related tables together{example_en}.')
+        else:
+            target_zh = f'关联表 {target} ' if target else '关联表'
+            target_en = target or 'the related table'
+            options[key]['recommendation'] = wording(
+                f'按这个字段筛选，{target_zh}也会只保留与“{value}”对应的记录。',
+                f'Filtering here also limits {target_en} to records that match “{value}”.')
+
+
+def _one_side_filter(fields, relationships):
+    """A filter on any attribute of the one-side table propagates through its relationship key."""
+    candidate_tables = {table for table, _ in fields.values()}
+    if len(candidate_tables) < 2:
+        return None
+    details = defaultdict(set)
+    for rel in relationships:
+        if not rel.is_active or rel.from_table == rel.to_table:
+            continue
+        if rel.cardinality == 'many-to-one' and rel.cross_filter in ('single', 'both'):
+            details[rel.to_table].add(rel.from_table)
+        elif rel.cardinality == 'one-to-many' and rel.cross_filter == 'both':
+            # A single-direction Tabular filter travels from To to From.
+            details[rel.from_table].add(rel.to_table)
+
+    ranked = []
+    for table in candidate_tables:
+        reached = {table}
+        pending = [table]
+        while pending:
+            unseen = details[pending.pop()] - reached
+            reached.update(unseen)
+            pending.extend(unseen)
+        reached.remove(table)
+        if reached:
+            # Prefer a lookup that actually filters the competing tables. Other outgoing
+            # links explain the advice but do not break a tie between unrelated dimensions.
+            coverage = len(candidate_tables & reached)
+            ranked.extend((coverage, key, reached) for key, (owner, _) in fields.items() if owner == table)
+    if not ranked:
+        return None
+    best = max(coverage for coverage, _, _ in ranked)
+    winners = [(key, reached) for coverage, key, reached in ranked if coverage == best]
+    return winners[0] if len(winners) == 1 else None
+
+
+def _shared_filter(fields, relationships):
+    """Older snapshots can establish direct filter flow even when they have no cardinality metadata."""
+    candidates = set(fields.values())
+    if len(candidates) != len(fields):
+        return None
+    # Tabular single-direction relationships propagate a filter from the To end to the From end.
+    filters = defaultdict(set)
+    for rel in relationships:
+        lookup, detail = (rel.to_table, rel.to_column), (rel.from_table, rel.from_column)
+        if rel.cardinality or not rel.is_active or rel.cross_filter not in ('single', 'both') or rel.to_table == rel.from_table:
+            continue
+        filters[lookup].add(detail)
+        if rel.cross_filter == 'both':
+            filters[detail].add(lookup)
+    for key, field in fields.items():
+        others = candidates - {field}
+        if others <= filters[field] and all(field not in filters[other] for other in others):
+            return key, len({table for table, _ in filters[field]})
+    return None
+
+
+def annotate_card(card, groups, ctx, bindings=(), dictionary=None, *, user_text=''):
     """Only choices constructed from a verified match can become a conversation binding."""
     focused = question_scope(card['question'], groups)
     if not focused and card['context'].startswith(('待确认原词为“', 'Original term: “')):
         focused = question_scope(card['context'].split('”', 1)[0] + '”', groups)
     if not focused:
         return card
-    choices = {}
+    matches = {}
     shown = {o['value']: o['id'] for o in card['options']}
     for m in focused['matches']:
-        if m['value'].casefold() != focused['term'].casefold():
-            continue
         option = _match_option(focused['term'], m)
         if option['value'] in shown:
-            choices[shown[option['value']]] = {'table': m['table'], 'column': m['column'], 'field': m['field'], 'value': m['value']}
+            matches[shown[option['value']]] = m
+    choices = {key: {k: m[k] for k in ('table', 'column', 'field', 'value')} for key, m in matches.items()
+               if m['value'].casefold() == focused['term'].casefold()}
     if choices:
         card['scope_binding'] = {'literal': focused['term'], 'choices': choices}
+    if matches:
+        recommend_filter_option(card, focused['term'], {} if focused['incomplete'] else matches,
+                                ctx.relationships, bindings, dictionary, user_text=user_text)
     return card
 
 

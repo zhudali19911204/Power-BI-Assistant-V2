@@ -133,7 +133,8 @@ Use **Expand code**, **Wrap lines** or **Copy** in a code block. Copy preserves 
 
 In **Data Analysis**, name the metric, date range, comparison, grouping and units. For example, “Compare January–May 2026 sales with the same posting months last year. List the three product categories with the largest changes.” Include page filters when reproducing a visual. The assistant runs read-only DAX against the connected Desktop model.
 
-- Use a clarification card to choose an interpretation or enter your own.
+- On a clarification card, a **Recommended** label comes with a reason explaining how that choice affects the analysis. Choose the option that fits your request or enter your own definition, then confirm to continue.
+- When a value appears in both a lookup table and a detail table, the assistant prefers the field on the one side of an active one-to-many relationship. For example, a cost center number in the lookup table can filter actual costs through a separate relationship key. Explicit requests and confirmed definitions take priority.
 - Expand a reference such as `[Q1]` to inspect its DAX, filters and actual results. The assistant checks each original filter value individually. Field records such as `[F1]` appear only for values with multiple candidate matches. Expand a record to see the field and value. Check the denominator before interpreting a contribution percentage.
 - Tables preview the first 20 rows. **Expand table** and **Download results as CSV** show the saved result, up to 200 rows and approximately 24 KB per query. Narrow or aggregate a truncated result. A query can return up to 30 columns.
 - A turn can run up to four batches, 12 business queries and 18 execution attempts including repairs. If a limit is reached, review which questions the available evidence answers.

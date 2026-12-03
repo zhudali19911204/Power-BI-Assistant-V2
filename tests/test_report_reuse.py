@@ -9,7 +9,9 @@ from fastapi.testclient import TestClient
 from backend.app import create_app
 from backend.database import encode, now
 from backend.engine.context.base import Column, Measure, ModelContext, Relationship
+from backend.engine.context.live_source import build_model_context
 from backend.powerbi import context_from_dict, fingerprint
+from backend.reconnection import ConnectionIssue, connection_digest, matching_snapshot
 from backend.reports import report_from_window, reports_for_instances, schema_signature
 from backend.semantics import SemanticEdit, object_id
 from backend.business_dictionary import BusinessEdit, OverviewEdit
@@ -20,6 +22,53 @@ def context():
     return ModelContext(tables={'Sales':[Column('Amount','double','Sales'),Column('Code','string','Sales')],
         'Dim':[Column('Code','string','Dim')]},measures=[Measure('Actual','Sales',"SUM('Sales'[Amount])")],
         relationships=[Relationship('Sales','Code','Dim','Code')],table_queries={'Sales':'let Source = 1 in Source'})
+
+
+def test_desktop_cardinality_is_read_separately_from_filter_direction():
+    tables = [{'ID': 1, 'Name': 'Lines'}, {'ID': 2, 'Name': 'Codes'}]
+    columns = [{'ID': 11, 'TableID': 1, 'ExplicitName': 'Foreign Key'},
+               {'ID': 22, 'TableID': 2, 'ExplicitName': 'Key'}]
+    common = {'FromTableID': 1, 'FromColumnID': 11, 'ToTableID': 2, 'ToColumnID': 22, 'CrossFilteringBehavior': 2}
+    rows = [{**common, 'FromCardinality': start, 'ToCardinality': end}
+            for start, end in [(2, 1), (1, 2), (1, 1), (2, 2), (0, 1)]] + [common]
+    model = build_model_context(tables, columns, rows, [])
+    assert [r.cardinality for r in model.relationships] == ['many-to-one', 'one-to-many', 'one-to-one',
+                                                             'many-to-many', None, None]
+    assert all(r.cross_filter == 'both' for r in model.relationships)
+    assert context_from_dict(asdict(model)).relationships == model.relationships
+
+
+@pytest.mark.parametrize('entry_point', ['health_check', 'reconnect'])
+def test_old_relationships_gain_cardinality_without_invalidating_conversation_or_dictionary(setup, entry_point):
+    app, client, state, engine, built = setup
+    old = connect(client, engine())
+    built(old)
+    db, powerbi = app.state.db, app.state.powerbi
+    legacy = copy.deepcopy(old['context'])
+    legacy['relationships'][0].pop('cardinality')
+    db.execute('UPDATE models SET context=? WHERE id=?', (encode(legacy), old['id']))
+    profile = app.state.semantics.get(old['id'])
+    for e in profile['entries']:
+        for r in e['facts'].get('relationships', []):
+            r.pop('cardinality', None)
+    app.state.semantics._store(old['id'], profile)
+    confirmed = {e['id'] for e in profile['entries'] if e['state'] == 'confirmed'}
+    current = state['contexts'][old['port']]
+    current.relationships[0].cardinality = 'many-to-one'
+
+    if entry_point == 'health_check':
+        restored, _ = powerbi.require_live(old['id'])
+    else:
+        restored = connect(client, old['port'])
+    assert restored['id'] == old['id'] and restored['fingerprint'] == old['fingerprint']
+    assert restored['context']['relationships'][0]['cardinality'] == 'many-to-one'
+    assert confirmed and confirmed == {e['id'] for e in app.state.semantics.get(old['id'])['entries']
+                                       if e['state'] == 'confirmed'}
+    assert matching_snapshot(None, asdict(current), connection_digest(legacy)) is not None
+    current.relationships[0].cardinality = 'many-to-many'
+    with pytest.raises(ConnectionIssue, match='模型结构已变化'):
+        powerbi.require_live(old['id'])
+    assert matching_snapshot(None, asdict(current), connection_digest(restored['context'])) is None
 
 
 @pytest.fixture

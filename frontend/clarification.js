@@ -17,7 +17,11 @@ export function clarificationCard(message) {
         .map(
           (option) => `<label class="clarification-option ${draft.optionId === option.id ? 'selected' : ''}">
         <input type="radio" name="clarification-${esc(message.id)}" value="${esc(option.id)}" data-clarification-choice ${draft.optionId === option.id ? 'checked' : ''}>
-        <span><strong>${esc(option.label)}</strong><span class="clarification-option-value">${esc(option.value)}</span>${option.detail ? `<small>${esc(option.detail)}</small>` : ''}</span>
+        <span class="clarification-option-body">
+          <span class="clarification-option-heading"><strong>${esc(option.label)}</strong>${option.recommendation ? `<span class="clarification-recommended">${tr('推荐此选项')}</span>` : ''}</span>
+          ${option.recommendation ? `<span class="clarification-reason">${esc(option.recommendation)}</span>` : ''}
+          <span class="clarification-option-value">${esc(option.value)}</span>${option.detail ? `<small>${esc(option.detail)}</small>` : ''}
+        </span>
       </label>`
         )
         .join('')}

@@ -10,7 +10,7 @@ from .database import encode, now, uid
 from .engine.context.base import Column, Measure, ModelContext, Relationship
 from .engine.context.live_source import LiveDesktopSource, find_instances
 from .reports import reports_for_instances, schema_signature
-from .reconnection import DesktopReconnector, connection_digest, RELEASED_DETAIL
+from .reconnection import DesktopReconnector, connection_digest, matching_snapshot, RELEASED_DETAIL
 from .semantic_diff import source_snapshot
 
 
@@ -98,7 +98,8 @@ class PowerBIService:
                 context=asdict(ctx)
                 with semantics.lock:
                     saved=semantics.reconnect_snapshot(report,context,instances,reports,preferred_model_id)
-                    same=saved and (saved['connection_digest'] or connection_digest(saved['context']))==connection_digest(context)
+                    compatible = matching_snapshot(saved['context'], context, saved['connection_digest']) if saved else None
+                    same = compatible is not None
                     model_id=saved['model_id'] if same else uid()
                     if saved:
                         previous=saved['report']
@@ -107,7 +108,8 @@ class PowerBIService:
                         db.execute('BEGIN IMMEDIATE')
                         released=self._release_older(db,model_id)
                         if same:
-                            self.reconnector.bind(self.get(model_id),instance,report,connection=db)
+                            enriched = compatible if saved['context'] is not None and compatible is not saved['context'] else None
+                            self.reconnector.bind(self.get(model_id),instance,report,connection=db,enriched=enriched)
                             if saved['connection_digest']:
                                 db.execute('UPDATE models SET context=?,fingerprint=? WHERE id=?',(encode(context),fingerprint(ctx),model_id))
                                 db.execute('DELETE FROM released_snapshots WHERE model_id=?',(model_id,))
@@ -126,8 +128,8 @@ class PowerBIService:
             raise HTTPException(422, f"读取模型失败：{str(exc).splitlines()[0][:240]}") from exc
 
     def require_live(self, model_id, *, unchanged=False):
-        # Always verify structure, including when restoring a saved session. Canonical
-        # comparison ignores DMV row order and cardinality hints, not formulas or types.
+        # Verify the schema on every reconnect. DMV row order and distinct-value
+        # estimates can change independently of the model structure.
         def load(port):
             source=LiveDesktopSource(port)
             source.query_timeout=5
@@ -160,7 +162,7 @@ class PowerBIService:
         ctx = ModelContext(
             tables={t: [Column(n, d, t) for n, d in cols] for t, cols in tables.items()},
             measures=[Measure("总销售额", "销售明细", "SUM('销售明细'[销售额])")],
-            relationships=[Relationship("销售明细", fc, t, tc) for fc, t, tc in (
+            relationships=[Relationship("销售明细", fc, t, tc, cardinality="many-to-one") for fc, t, tc in (
                 ("订单日期", "日期", "日期"), ("产品ID", "产品", "产品ID"), ("客户ID", "客户", "客户ID"))],
             date_tables=["日期"],
             table_queries={"销售明细": 'let\n    Source = #table({"销售额", "数量"}, {{100, 2}, {200, 4}})\nin\n    Source'})

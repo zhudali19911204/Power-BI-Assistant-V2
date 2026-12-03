@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from .database import encode, now, uid
 from .conversation_context import ConversationContext
 from .model_prompt import ModelPrompt
+from .engine.context.base import Relationship
 from .engine.dax.prompts import build_chat_system_prompt
 from .engine.dax.live_eval import LiveDesktopEvaluator
 from .engine.llm.base import ChatMessage
@@ -21,6 +22,7 @@ from .analysis import AnalysisService
 from .analysis_checkpoint import claim_checkpoint, scope_stamp
 from .analysis_scope import format_saved_scope
 from .clarifications import QUESTION_RULES, resolve_answer, single_value_card
+from .scope_checks import SCOPE_RECOMMENDATION_VERSION, recommend_filter_option, scope_evidence
 from .language import language_scope, reply_instruction, wording
 from .images import ImageStore, IMAGE_RULES, multimodal_error
 from .engine.llm.diagnostics import GenerationReport
@@ -181,10 +183,57 @@ class ChatService:
             message['clarification']=(json.loads(record['payload']) | {'answered':index<last_user}) if record else None
             if record:
                 card = message['clarification']
-                card.pop('_field_sources', None)
+                sources = card.pop('_field_sources', None)
                 if not card['answered']:
                     single_value_card(card)
+                    if (sources and sources.get('recommendation_version') != SCOPE_RECOMMENDATION_VERSION
+                            and card.get('scope_binding') and index == len(rows)-1
+                            and message['status'] == 'complete' and not message['model_stale']):
+                        self._recommend_pending_field(card, sources, conv, rows,
+                                                      rows[last_user]['content'] if last_user >= 0 else '')
         return rows
+
+    def _recommend_pending_field(self, card, sources, conv, history, user_text):
+        """Apply current advice to an open exact-match card only while its original evidence still agrees."""
+        binding = card.get('scope_binding', {})
+        choices = binding.get('choices', {})
+        stamp = sources.get('source', [])
+        if len(choices) < 2 or len(stamp) < 2 or stamp[0] != conv['model_id']:
+            return
+        records = history[-1]['field_previews']
+        choice_ids = set(sources.get('choice_ids', {}).values())
+        if choice_ids:
+            records = next((m['field_previews'] for m in reversed(history)
+                            if any(r['id'] in choice_ids for r in m['field_previews'])), [])
+        literal = binding['literal']
+        group = scope_evidence(records).get(literal.casefold())
+        if not group or group['incomplete']:
+            return
+        observed = {(m['table'], m['column'], m['value'].casefold()) for m in group['matches']}
+        expected = {(c['table'], c['column'], literal.casefold()) for c in choices.values()}
+        if observed != expected:
+            return
+        snapshot = self.db.one(
+            "SELECT json_extract(m.context,'$.relationships') AS relationships, s.payload AS dictionary "
+            "FROM models m LEFT JOIN current_model_semantics s ON s.model_id=m.id AND s.fingerprint=m.fingerprint "
+            "WHERE m.id=? AND m.fingerprint=? AND m.context!='null'", stamp[:2])
+        if not snapshot:
+            return
+        saved_relations = json.loads(snapshot['relationships'] or '[]')
+        relationships = [Relationship(**r) for r in saved_relations]
+        candidate_tables = {c['table'] for c in choices.values()}
+        if (len(candidate_tables) > 1 and any('cardinality' not in r for r in saved_relations)
+                and self.powerbi.reconnector.state(stamp[0])['status'] in ('checking', 'connected')):
+            # A pre-cardinality snapshot can acquire these facts from the same verified report.
+            try:
+                model, ctx = self.powerbi.require_live(stamp[0], unchanged=True)
+            except HTTPException:
+                pass  # The saved card remains available while Desktop is offline.
+            else:
+                if model['fingerprint'] == stamp[1]:
+                    relationships = ctx.relationships
+        recommend_filter_option(card, literal, choices, relationships, self.semantics.bindings(conv['id']) if self.semantics else (),
+                                json.loads(snapshot['dictionary'] or '{}'), user_text=user_text)
 
     def begin(self, conversation_id, body, settings, *, template=None, checkpoint=None):
         conv = self.conversation(conversation_id)

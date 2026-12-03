@@ -99,7 +99,7 @@ def _validation_issues(error):
     # Never include rejected values, query text, or model-generated unknown key names.
     fields = {'scope', 'convention_exceptions', 'clarification', 'semantic_queries', 'field_checks', 'queries', 'needs_more', 'remaining_questions',
               'assessment', 'title', 'dax', 'resolves', 'table', 'column', 'search_terms', 'reason',
-              'topic', 'question', 'context', 'options', 'label', 'value', 'detail',
+              'topic', 'question', 'context', 'options', 'label', 'value', 'detail', 'recommendation',
               'scope_checks', 'scope_resolutions', 'term', 'members', 'related_term', 'aliases', 'candidates', 'field', 'basis',
               'recovery', 'for_query', 'missing'}
     messages = {'missing': '缺少必填字段', 'string_type': '需要字符串', 'bool_type': '需要布尔值 true 或 false',

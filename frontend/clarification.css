@@ -76,6 +76,23 @@
   accent-color: #bd9b2d;
   flex-shrink: 0;
 }
+.clarification-option-body {
+  min-width: 0;
+}
+.clarification-option-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  align-items: center;
+}
+.clarification-recommended {
+  padding: 1px 7px;
+  border-radius: 4px;
+  color: var(--text-success);
+  background: var(--success-soft);
+  font-size: var(--font-caption);
+  line-height: 1.5;
+}
 .clarification-option strong {
   display: block;
   font-size: var(--font-body);
@@ -83,13 +100,17 @@
   font-weight: 500;
   overflow-wrap: anywhere;
 }
-.clarification-option-value {
+.clarification-option-value,
+.clarification-reason {
   display: block;
   font-size: var(--font-ui);
   line-height: 1.8;
   margin-top: 3px;
   color: var(--text-secondary);
   overflow-wrap: anywhere;
+}
+.clarification-reason {
+  color: var(--text-success);
 }
 .clarification-option small {
   display: block;

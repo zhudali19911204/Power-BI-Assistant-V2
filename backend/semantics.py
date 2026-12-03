@@ -25,7 +25,7 @@ from .engine.llm.diagnostics import GenerationReport
 from .generation import generation_recorder, record_format_validation
 from .values import ValueEvidence, codes_in
 from .reports import normalize_name, normalize_path, same_report, schema_signature
-from .reconnection import connection_digest, RELEASED_DETAIL
+from .reconnection import matching_snapshot, RELEASED_DETAIL
 from .semantic_diff import reconcile, source_snapshot
 from .semantic_retrieval import retrieve
 from . import business_dictionary as business
@@ -377,7 +377,7 @@ class SemanticService:
             if any(instance.port!=report['engine_port'] and instance.port==prior.get('engine_port')
                    and instance.pid==prior.get('engine_pid') for instance in instances):return None
             if match=='legacy_schema':
-                if (source['connection_digest'] or connection_digest(source['context']))!=connection_digest(context):return None
+                if matching_snapshot(source['context'], context, source['connection_digest']) is None:return None
                 self._claim_legacy(source,[row for row in rows if row['payload']],report)
             return source
 

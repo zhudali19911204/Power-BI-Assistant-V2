@@ -258,16 +258,20 @@ def build_model_context(
         tcols.setdefault(t, []).append(Column(name=name, dtype=_dtype(c.get("ExplicitDataType")), table=t))
 
     rels: list[Relationship] = []
+    cardinalities = {1: "one", 2: "many"}
     for r in relationships:
         ft, tt = tname.get(r["FromTableID"]), tname.get(r["ToTableID"])
         if ft is None or tt is None or is_auto.get(r["FromTableID"]) or is_auto.get(r["ToTableID"]):
             continue
+        start = cardinalities.get(r.get("FromCardinality"))
+        end = cardinalities.get(r.get("ToCardinality"))
         rels.append(
             Relationship(
                 from_table=ft, from_column=cname.get(r["FromColumnID"], "?"),
                 to_table=tt, to_column=cname.get(r["ToColumnID"], "?"),
                 cross_filter="both" if r.get("CrossFilteringBehavior") == 2 else "single",
                 is_active=bool(r.get("IsActive", True)),
+                cardinality=f"{start}-to-{end}" if start and end else None,
             )
         )
 
@@ -320,10 +324,7 @@ def build_model_context(
 
 _Q_TABLES = "SELECT [ID],[Name],[DataCategory] FROM $SYSTEM.TMSCHEMA_TABLES"
 _Q_COLUMNS = "SELECT [ID],[TableID],[ExplicitName],[InferredName],[ExplicitDataType],[Type] FROM $SYSTEM.TMSCHEMA_COLUMNS"
-_Q_RELS = (
-    "SELECT [FromTableID],[FromColumnID],[ToTableID],[ToColumnID],[IsActive],[CrossFilteringBehavior] "
-    "FROM $SYSTEM.TMSCHEMA_RELATIONSHIPS"
-)
+_Q_RELS = "SELECT * FROM $SYSTEM.TMSCHEMA_RELATIONSHIPS"
 _Q_MEASURES = "SELECT [TableID],[Name],[Expression] FROM $SYSTEM.TMSCHEMA_MEASURES"
 _Q_PARTITIONS = "SELECT [TableID],[Name],[QueryDefinition],[Type],[QueryGroupID] FROM $SYSTEM.TMSCHEMA_PARTITIONS"
 _Q_EXPRESSIONS = "SELECT [Name],[Kind],[Expression] FROM $SYSTEM.TMSCHEMA_EXPRESSIONS"

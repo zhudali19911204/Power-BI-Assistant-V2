@@ -38,6 +38,7 @@ class Relationship:
     to_column: str
     cross_filter: str = "single"  # "single" | "both"
     is_active: bool = True
+    cardinality: str | None = None  # From end to To end, e.g. "many-to-one"
 
 
 @dataclass
@@ -124,9 +125,10 @@ class ModelContext:
             for r in rels:
                 arrow = "<->" if r.cross_filter == "both" else "->"
                 active = "" if r.is_active else "  [inactive]"
+                cardinality = f"  [{r.cardinality}]" if r.cardinality else ""
                 lines.append(
                     f"  {_table_ref(r.from_table)}{_object_ref(r.from_column)} {arrow} "
-                    f"{_table_ref(r.to_table)}{_object_ref(r.to_column)}{active}"
+                    f"{_table_ref(r.to_table)}{_object_ref(r.to_column)}{cardinality}{active}"
                 )
 
         if self.calculated_tables:

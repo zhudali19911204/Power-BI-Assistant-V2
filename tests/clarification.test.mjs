@@ -18,10 +18,27 @@ test('only one question is presented, with explicit choices, full meaning and a 
   assert.equal(root.querySelectorAll('h3').length,1);
   assert.equal(root.querySelectorAll('[data-clarification-choice]').length,3);
   assert.equal(root.querySelectorAll('[checked]').length,0);
+  assert.equal(root.querySelector('.clarification-recommended'),null);
   assert.ok(root.textContent.includes('按 CE Category 筛选人员费用'));
   assert.ok(root.textContent.includes('自定义口径'));
   assert.equal(root.querySelector('textarea').getAttribute('maxlength'),'4000');
   assert.ok(root.querySelector('[data-confirm-clarification]'));
+});
+
+test('a recommendation explains one choice without checking it or affecting the reply',()=>{
+  const m=message();
+  const reason='按这个字段筛选，明细表也会保留对应记录。';
+  m.clarification.options[1].recommendation=reason;
+  const root=rootFor(clarificationCard(m));
+  const label=root.querySelector('input[value="B"]').parentElement;
+  assert.equal(root.querySelectorAll('.clarification-recommended').length,1);
+  assert.equal(label.querySelector('.clarification-option-heading .clarification-recommended').textContent,'推荐此选项');
+  assert.equal(label.querySelector('.clarification-reason').textContent,reason);
+  assert.equal(root.querySelector('[checked], .selected'),null);
+  assert.throws(()=>clarificationReply(m),/请选择/);
+  const reply=clarificationReply(m,{optionId:'A'});
+  assert.equal(reply.clarification_reply.option_id,'A');
+  assert.ok(!reply.content.includes(reason));
 });
 
 test('one option and supplemental text produce a reply tied to the exact question',()=>{
@@ -45,11 +62,13 @@ test('question content, choices and user supplements cannot create active HTML',
   const m=message();m.clarification.question='<img src=x onerror=1>?';
   m.clarification.options[0].label='<script>alert(1)</script>';
   m.clarification.options[0].value='<iframe src=evil>';
+  m.clarification.options[0].recommendation='<img src=x onerror=1>';
   m.clarificationDraft={optionId:'A',supplement:'</textarea><img src=x onerror=1>'};
   const root=rootFor(clarificationCard(m));
   assert.equal(root.querySelector('script,img,iframe'),null);
   assert.ok(clarificationCard(m).includes('&lt;/textarea&gt;&lt;img src=x onerror=1&gt;'));
   assert.ok(root.textContent.includes('<script>alert(1)</script>'));
+  assert.equal(root.querySelector('.clarification-reason').textContent,'<img src=x onerror=1>');
 });
 
 test('already answered questions are read-only and cannot submit a stale answer',()=>{

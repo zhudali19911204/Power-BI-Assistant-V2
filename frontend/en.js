@@ -639,6 +639,7 @@ export const english = {
   // clarification.js
   "已回复": "Answered",
   "一次确认一项": "One question at a time",
+  "推荐此选项": "Recommended",
   "（必填）": " (required)",
   "（选填，也可只填写说明）": " (optional, or enter a comment by itself)",
   "本项已回复，后续确认见下面的对话。": "Answered. See the following messages for further clarification.",

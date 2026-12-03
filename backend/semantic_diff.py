@@ -3,6 +3,7 @@ import copy
 import re
 
 from .database import encode
+from .reports import complete_relationship_cardinalities
 from .engine.dax.artifact import _code_only
 from .engine.mquery.artifact import _strip_strings_comments
 
@@ -94,8 +95,15 @@ def reconcile(entries, previous, before_context, after_context):
         if prior is None:
             reasons[entry['id']] = ['新增对象']
             continue
-        differences = [FACT_LABELS.get(key, key) + '变化' for key, value in entry['facts'].items()
-                       if key in prior['facts'] and normalized(prior['facts'][key]) != normalized(value)]
+        differences = []
+        for key, value in entry['facts'].items():
+            if key not in prior['facts']:
+                continue
+            previous_value = prior['facts'][key]
+            if key == 'relationships':
+                previous_value = complete_relationship_cardinalities(previous_value, value)
+            if normalized(previous_value) != normalized(value):
+                differences.append(FACT_LABELS.get(key, key) + '变化')
         if entry['kind']!='measure' and entry['table'] in affected_sources:
             differences.append('Power Query 或计算表来源变化')
         if differences:reasons[entry['id']] = differences

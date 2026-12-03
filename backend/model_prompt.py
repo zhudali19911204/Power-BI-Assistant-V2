@@ -81,7 +81,7 @@ class ModelPrompt:
                 self.covered_relations.add(i)
                 records.append({**rel, **native})
             if not records:
-                records.append({**{k: v for k, v in rel.items() if k not in ('cross_filter', 'is_active')},
+                records.append({**{k: v for k, v in rel.items() if k not in ('cross_filter', 'is_active', 'cardinality')},
                                 'in_snapshot': False})
             for record in records:
                 if record not in self.sent_relations:

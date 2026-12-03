@@ -17,6 +17,7 @@ from .field_discovery import (
 from .fields import FieldPreviewInput
 from .language import wording
 from .scope_checks import (
+    SCOPE_RECOMMENDATION_VERSION,
     annotate_card,
     candidate_probes,
     next_scope_batch,
@@ -67,10 +68,18 @@ class AnalysisFields:
                         "Choose the field for this question. The options show verified matches.",
                     ),
                 )
-        card = annotate_card(make_card(question, run.ctx), groups)
+        card = annotate_card(
+            make_card(question, run.ctx),
+            groups,
+            run.ctx,
+            self.bindings,
+            self.dictionary,
+            user_text=run.body.content,
+        )
         sources = clarification_field_sources(run.model, [*self.prior, *self.records])
         binding = card.get("scope_binding")
         if sources and binding:
+            sources["recommendation_version"] = SCOPE_RECOMMENDATION_VERSION
             records = inherited or self.records
             topic = binding["literal"].casefold()
             pending = {
