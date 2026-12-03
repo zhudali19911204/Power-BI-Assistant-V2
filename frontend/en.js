@@ -785,7 +785,6 @@ export const english = {
   "精确核对 {0}": "Exact value check: {0}",
   "本机实际读取 · {0}{1}": "Read locally · {0}{1}",
   "多个候选命中": "Multiple candidate matches",
-  "精确命中": "Exact match",
   "查看取值查询依据": "View value lookup query",
   "打开字段预览": "Open field preview",
   "返回业务字典": "Back to business dictionary",

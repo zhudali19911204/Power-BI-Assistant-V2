@@ -11,7 +11,7 @@ from backend.cancellation import GenerationCancelled
 from backend.database import encode
 from backend.powerbi import context_from_dict
 from tests.test_adaptive_analysis import saved, wire
-from tests.test_analysis import Provider, plan, result, send, setup
+from tests.test_analysis import Provider, mock_scope_reads, plan, result, send, setup
 
 
 SCOPE = '0810 区域，比较两年同期的总销售额'
@@ -42,10 +42,12 @@ def execute(dax):
 
 
 def test_recovery_uses_the_locked_scope_and_persists_the_evidence_it_replaced(setup, monkeypatch):
+    reads = mock_scope_reads(monkeypatch, {"'客户'[地区]": ['0810']})
     app, client, conv, provider, calls = wire(setup, monkeypatch, [
         plan(ORIGINAL, SCOPE), plan(REPAIR), fallback(), '两期分别为 100 和 125。[Q2]'], execute)
     events = send(client, conv, SCOPE)
     assert events[-1]['type'] == 'done' and calls == [ORIGINAL, REPAIR, ALTERNATIVE]
+    assert len(reads) == 1
     record = saved(app, client, conv)
     assert [g['stage'] for g in record['generations']] == ['analysis_plan','analysis_repair','analysis_recovery','analysis_summary']
     assert [(r['label'], r['attempt'], r['batch']) for r in record['analysis']] == [('Q1',1,1),('Q1',2,1),('Q2',1,2)]

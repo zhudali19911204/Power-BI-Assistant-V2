@@ -724,6 +724,9 @@ test('actual app navigation keeps background streams, drafts and independent sen
         {id:'B',label:'一级分类',value:'按 Class 1 筛选',detail:'一级分类字段'}]};
     firstQuestion.emit({type:'start',message_id:'card-1'});
     firstQuestion.emit({type:'field_previews',records:[fieldRecord]});await tick();await tick();
+    assert.equal($('#messages').querySelector('[data-field-evidence]'),null);
+    firstQuestion.emit({type:'field_previews',records:[fieldRecord,{...fieldRecord,id:'field-alternative',label:'F2',column:'成本'}]});
+    await tick();await tick();
     assert.ok($('#messages').querySelector('[data-field-evidence]'));
     firstQuestion.emit({type:'clarification',clarification:card});
     firstQuestion.emit({type:'delta',text:'存储用的问题及选项，不应在卡片上方重复显示。'});

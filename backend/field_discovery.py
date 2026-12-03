@@ -30,14 +30,15 @@ def clarification_field_sources(model, records):
 
 
 def clarification_evidence(db, conversation_id, model, ctx, reply):
-    """Return reusable reads and the verified field/value explicitly selected on this card."""
+    """Return fresh reads, the verified selection, and any original literals from an older card."""
     if not reply:
-        return [], None
+        return [], None, []
     row = db.one('SELECT c.payload FROM message_clarifications c JOIN messages m ON m.id=c.message_id '
                  'WHERE m.conversation_id=? AND c.message_id=?', (conversation_id, reply.message_id))
     if not row:
-        return [], None
+        return [], None, []
     card = json.loads(row['payload'])
+    legacy_values = card.get('scope_binding', {}).get('members', []) if not reply.supplement else []
     saved = card.get('_field_sources')
     cutoff = (datetime.now(timezone.utc) - CLARIFICATION_EVIDENCE_AGE).isoformat()
     args = [model['id'], model['fingerprint'], conversation_id, cutoff]
@@ -47,7 +48,7 @@ def clarification_evidence(db, conversation_id, model, ctx, reply):
              'WHERE m.conversation_id=? AND f.created_at>=? ')
     if saved:
         if saved['source'] != _field_source(model):
-            return [], None
+            return [], None, legacy_values
         query += 'AND f.id IN (SELECT value FROM json_each(?)) '
         query += "AND (p.checked_at IS NULL OR p.checked_at <= json_extract(f.result,'$.profile.checked_at')) "
         args.append(json.dumps(saved['ids']))
@@ -70,7 +71,7 @@ def clarification_evidence(db, conversation_id, model, ctx, reply):
                 and (record['label'], record['table'], record['column']) == (choice['field'], choice['table'], choice['column'])
                 and any(v.get('value') == choice['value'] for v in record['profile']['values'])):
             selected = {**choice, 'pending_ids': (saved or {}).get('pending_ids', [])}
-    return records, selected
+    return records, selected, legacy_values
 
 
 def prior_literal_check(check, records):

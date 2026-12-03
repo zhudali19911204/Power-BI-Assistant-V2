@@ -1,4 +1,6 @@
 import json
+import re
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
@@ -26,6 +28,28 @@ def result(rows=None,*,ok=True):
     return {'ok':ok,'run_verified':True,'columns':list(rows[0]) if rows else [],'rows':rows if ok else [],
             'row_count':len(rows) if ok else 0,'truncated':False,'warnings':[],
             'error':'' if ok else 'Query syntax error','seconds':0.01}
+
+
+def mock_scope_reads(monkeypatch, values, transform=lambda rows: rows):
+    """Run the exact lookup DAX against the fixture's individual column values."""
+    reads = []
+
+    def query(dax, max_rows, timeout_seconds):
+        assert readonly_query(dax) == dax
+        reads.append(dax)
+        probes = re.findall(r'FILTER\(DISTINCT\((.*?)\), .*? == "((?:[^"]|"")*)"\) RETURN ROW\("__index", (\d+)', dax)
+        assert probes and max_rows == len(probes) + 1
+        rows = []
+        for ref, text, index in reversed(probes):
+            literal = text.replace('""', '"').casefold()
+            actual = next((v for v in values.get(ref, ()) if v.casefold() == literal), None)
+            rows.append({'[__index]': int(index), '[__match]': int(actual is not None), '[__value]': actual})
+        return transform(rows)
+
+    monkeypatch.setattr('backend.scope_checks._LiveSession', lambda *args: nullcontext(SimpleNamespace(query=query)))
+    monkeypatch.setattr('backend.scope_checks.find_instances', lambda: [])
+    monkeypatch.setattr('backend.scope_checks.find_adomd_dll', lambda instances: 'test')
+    return reads
 
 
 @pytest.fixture

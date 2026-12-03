@@ -1,5 +1,4 @@
 """Verify the candidate fields for each business term together in one Desktop read."""
-import json
 import re
 from .language import wording
 from collections import defaultdict, deque
@@ -11,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from .analysis_budget import query_key
 from .cancellation import check_cancelled
-from .clarifications import ClarificationOption, ClarificationQuestion
+from .clarifications import ClarificationOption, ClarificationQuestion, scope_choice_text
 from .database import now
 from .engine.context.live_source import _LiveSession, find_adomd_dll, find_instances
 from .engine.dax.artifact import _code_only
@@ -30,7 +29,8 @@ class ScopeCandidate(CandidateField):
 class ScopeCheck(BaseModel):
     model_config = ConfigDict(extra='forbid')
     term: Term
-    members: list[Term] = Field(default_factory=list)
+    # Accept earlier planner replies on input. Each member becomes its own check before reading.
+    members: list[Term] = Field(default_factory=list, exclude=True)
     aliases: list[Term] = Field(default_factory=list, max_length=2)
     candidates: list[ScopeCandidate] = Field(min_length=1)
 
@@ -78,10 +78,9 @@ def candidate_probes(scopes, ctx, bindings, hints, dictionary=None):
     for scope in scopes:
         term = scope.term
         literals = [term]
-        members = {v.casefold() for v in scope.members}
         if not term.isdecimal():
             for alias in scope.aliases:
-                if alias.casefold() not in members and alias.casefold() not in {v.casefold() for v in literals}:
+                if alias.casefold() not in {v.casefold() for v in literals}:
                     literals.append(alias)
         proposed = list(dict.fromkeys((c.table, c.column) for c in scope.candidates))
         reasons = {(c.table, c.column): c.basis for c in scope.candidates if c.basis}
@@ -231,8 +230,6 @@ def scope_evidence(records):
             continue
         term = r['scope_term']
         group = groups.setdefault(term.casefold(), {'term': term, 'matches': [], 'misses': [], 'incomplete': []})
-        if r.get('scope_members'):
-            group['members'] = r['scope_members']
         field = {'field': r['label'], 'table': r['table'], 'column': r['column']}
         if not r['ok']:
             group['incomplete'].append(field)
@@ -266,13 +263,9 @@ def scope_evidence(records):
     return groups
 
 
-def _match_option(term, match, members=()):
+def _match_option(term, match):
     ref = field_ref(match['table'], match['column'])
-    value = json.dumps(match['value'], ensure_ascii=False)
-    decision = (wording(f'本次按 {ref} 中命中的 {value} 定位“{term}”所属字段，按原问题的包含或排除条件筛选全部 {len(members)} 个原值',
-                        f'Use the match {value} in {ref} for “{term}” and apply the original inclusion or exclusion to all {len(members)} values')
-                if members else wording(f'本次将“{term}”按 {ref} 的实际取值 {value} 筛选，保留已确定的其他口径',
-                                       f'Filter {ref} using the verified value {value} for “{term}” and keep other confirmed conditions'))
+    decision = scope_choice_text(term, match['table'], match['column'], match['value'])
     return {'label': f"{match['column']} · {match['value']}"[:100], 'value': decision,
             'detail': f"{match['field']} · {ref}"[:240]}
 
@@ -282,7 +275,7 @@ def scope_question(group, reason):
     options = []
     seen = set()
     for m in group['matches']:
-        option = _match_option(term, m, group.get('members'))
+        option = _match_option(term, m)
         if len(option['value']) <= 1000 and option['value'] not in seen:
             options.append(option)
             seen.add(option['value'])
@@ -325,27 +318,15 @@ def annotate_card(card, groups):
     for m in focused['matches']:
         if m['value'].casefold() != focused['term'].casefold():
             continue
-        option = _match_option(focused['term'], m, focused.get('members'))
+        option = _match_option(focused['term'], m)
         if option['value'] in shown:
             choices[shown[option['value']]] = {'table': m['table'], 'column': m['column'], 'field': m['field'], 'value': m['value']}
     if choices:
         card['scope_binding'] = {'literal': focused['term'], 'choices': choices}
-        if focused.get('members'):
-            card['scope_binding']['members'] = focused['members']
-    for group in groups.values():
-        if group is focused or group['incomplete'] or len(group['matches']) != 1:
-            continue
-        m = group['matches'][0]
-        ref = field_ref(m['table'], m['column'])
-        note = wording(f" 同次核对中，“{group['term']}”在 {ref} 命中 {m['value']}。",
-                       f" The same check matched “{group['term']}” to {m['value']} in {ref}.")
-        if len(card['context'] + note) <= 400:
-            card['context'] += note
     return card
 
 
-# A contiguous enumeration is used only when the planner identifies one of its
-# members as a representative. Preserve source spelling, including leading zeros.
+# Preserve source spelling, including leading zeros, when inventorying literal filters.
 _CODE = r'(?<![A-Za-z0-9_.-])(?:[A-Za-z]+[0-9]+|[0-9]{3,})(?![A-Za-z0-9_.-])'
 _CODE_LIST = re.compile(_CODE + r'(?:(?:[ \t、，,]+)' + _CODE + r')+')
 _FILTER_LABEL = r'编号|编码|代码|成本中心|物料|订单|客户|供应商|筛选|包含|排除|包括|剔除'
@@ -379,23 +360,66 @@ def identifier_lists(question, *, filters_only=False):
     return result
 
 
-def scope_members(checks, question, lists, *, images=False):
-    reps = {s.term.casefold() for s in checks}
-    claimed = {s.term.casefold(): {v.casefold() for v in s.members} for s in checks}
-    groups = {}
+_MAPPING_VALUE = r'(?:"(?:[^"\n]|"")+"|[\w][\w.-]*)'
+_MAPPING_ROW = re.compile(r'[ \t]*(?:[-*][ \t]+)?([\w][\w /&()-]*)[：:][ \t]*(' + _MAPPING_VALUE +
+                          r'(?:[ \t]*[+、,，][ \t]*' + _MAPPING_VALUE + r')*)[ \t]*')
+_REPORT_LABELS = {
+    '时间范围', '分组', '分组维度', '维度', '指标', '度量', '单位', '指标与单位', '输出格式', '排序',
+    'date range', 'time range', 'group by', 'grouping', 'dimension', 'metric', 'measure', 'unit', 'units',
+    'format', 'sort',
+}
+
+
+def mapping_blocks(question):
+    """Keep the original RHS literals of consecutive category: value declarations."""
+    blocks, declared, block = [], [], []
+    in_rules = False
+    for line in question.splitlines():
+        match = _MAPPING_ROW.fullmatch(line)
+        if match and match[1].strip().casefold() not in _REPORT_LABELS:
+            values = [v[1:-1].replace('""', '"') if v.startswith('"') else v
+                      for v in re.findall(_MAPPING_VALUE, match[2])]
+            block.extend(values)
+            if in_rules:
+                declared.extend(values)
+        elif line.strip():
+            if block:
+                blocks.append(block)
+            block = []
+            in_rules = bool(re.search(r'(?:取数规则|类别映射|筛选原值|category mappings?|filter values?)'
+                                      r'(?:如下)?[ \t：:]*$', line, re.I))
+    return blocks + ([block] if block else []), declared
+
+
+def requested_values(requested, mappings, known):
+    values = dict.fromkeys(requested)
+    for block in mappings:
+        if any(v.casefold() in known for v in block):
+            values.update(dict.fromkeys(block))
+    return list(values)
+
+
+def independent_scope_checks(checks, question, lists, *, requested=(), images=False):
+    """Turn older member lists and enumerated IDs into individual candidate reads."""
+    explicit = {s.term.casefold() for s in checks}
+    extra = {}
+    source = question.casefold()
     for check in checks:
-        rep = check.term.casefold()
-        members = [check.term, *(v for v in check.members if images or re.search(_term_pattern(v), question.casefold()))]
-        for values in lists:
-            keys = {v.casefold() for v in values}
-            if reps & keys == {rep} and not any(keys & other for k, other in claimed.items() if k != rep):
-                members.extend(values)
-        distinct = {}
-        for value in members:
-            distinct.setdefault(value.casefold(), value)
-        if len(distinct) > 1:
-            groups[rep] = list(distinct.values())
-    return groups
+        values = [v for v in check.members if images or re.search(_term_pattern(v), source)]
+        for listed in lists:
+            if any(v.casefold() == check.term.casefold() for v in listed):
+                values.extend(listed)
+        for value in values:
+            key = value.casefold()
+            if key in explicit:
+                continue
+            _, candidates = extra.setdefault(key, (value, {}))
+            for c in check.candidates:
+                candidates[c.table, c.column] = ScopeCandidate(table=c.table, column=c.column)
+    originals = explicit | extra.keys() | {v.casefold() for v in requested}
+    result = [s.model_copy(update={'members': [], 'aliases': [a for a in s.aliases if a.casefold() not in originals]})
+              for s in checks]
+    return result + [ScopeCheck(term=term, candidates=list(candidates.values())) for term, candidates in extra.values()]
 
 
 def _field_pattern(table, column):
@@ -433,9 +457,6 @@ def _filter_literals(code, table, column, *, keep_quotes=False, exclusions=False
     return {_literal_value(v) for v in values}
 
 
-_DAX_ATOMS = re.compile(r'''"(?:[^"]|"")*"|'(?:[^']|'')*'|\[(?:[^\]]|\]\])*\]|\w+(?:\.\d+)?''')
-
-
 def _literal_value(token):
     if token.startswith('"'):
         return token[1:-1].replace('""', '"')
@@ -444,89 +465,107 @@ def _literal_value(token):
     return token
 
 
-def _literal_values(code):
-    return {_literal_value(token) for token in _DAX_ATOMS.findall(code) if token.startswith('"') or token.isdecimal()}
+def filter_code(plan, ctx):
+    code = '\n'.join(query_key(q.dax).casefold() for q in plan.queries)
+    expressions = [query_key(m.expression).casefold() for m in ctx.measures if m.expression and
+                   ('[' + m.name.replace(']', ']]') + ']').casefold() in code]
+    return '\n'.join([code, *expressions])
 
 
-def missing_group_filter(records, plan, ctx, source_lists=(), dictionary=None):
-    """Check the full filter list, including when resuming a verified clarification."""
-    grouped = {}
-    spellings = defaultdict(set)
-    for r in records:
-        if not r.get('scope_term') or not r['ok'] or not r['profile']['values']:
-            continue
-        key = r['scope_term'].casefold()
-        field = r['table'], r['column']
-        spellings[key, field].update(v['value'].casefold() for v in r['profile']['values'])
-        if not r.get('scope_members'):
-            continue
-        fields, selected, members = grouped.setdefault(key, (set(), set(), {}))
-        fields.add(field)
-        if r.get('confirmed_value') is not None or r.get('adopted_value') is not None:
-            selected.add(field)
-        members.update((v.casefold(), v) for v in r['scope_members'])
-    if not grouped and not source_lists:
-        return ''
-    all_values = set()
-    codes = []
-    covered = {key for _, _, members in grouped.values() for key in members}
-    found = defaultdict(set)
-    for q in plan.queries:
-        code = query_key(q.dax).casefold()
-        expressions = [query_key(m.expression).casefold() for m in ctx.measures if m.expression and
-                       ('[' + m.name.replace(']', ']]') + ']').casefold() in code]
-        code = '\n'.join([code, *expressions])
-        codes.append(code)
-        literals = _literal_values(code)
-        all_values.update(literals)
-        for rep, (fields, selected, members) in grouped.items():
-            for table, column in selected or fields:
-                actual = _filter_literals(code, table, column, exclusions=True, variables=True)
-                found[rep, table, column].update(members.keys() & actual)
-                if spellings[rep, (table, column)] & actual:
-                    found[rep, table, column].add(rep)
-                if dictionary:
-                    for key in members.keys() - found[rep, table, column]:
-                        if any((t,c)==(table,column) and v.casefold() in actual
-                               for t,c,v in confirmed_filters(dictionary,members[key])):
-                            found[rep, table, column].add(key)
-    for rep, (fields, selected, members) in grouped.items():
-        best = max((found[rep, t, c] for t, c in selected or fields), key=len)
-        missing = [v for k, v in members.items() if k not in best]
-        if missing:
-            return f'“{rep}”是定位字段的代表词。请在该组字段的业务筛选中补全原值：' + '、'.join(missing)
-    missing = []
-    for values in source_lists:
-        for value in values:
-            key = value.casefold()
-            if key in covered or key in all_values:
+def query_filters(code, ctx):
+    """Only collect literals attached to an actual model column, including filters in measures."""
+    filters = {}
+    for table, columns in ctx.tables.items():
+        for col in columns:
+            name = '[' + col.name.replace(']', ']]') + ']'
+            if name.casefold() not in code or not re.search(_field_pattern(table, col.name), code):
                 continue
-            alternatives = [(t,c,v) for (term,(t,c)), actual in spellings.items() if term==key for v in actual]
-            if dictionary:
-                alternatives.extend(confirmed_filters(dictionary,value))
-            if not any(v.casefold() in _filter_literals(code,t,c,exclusions=True) for t,c,v in alternatives for code in codes):
-                missing.append(value)
+            literals = _filter_literals(code, table, col.name, exclusions=True, variables=True)
+            if literals:
+                filters[table, col.name] = literals
+    return filters
+
+
+def query_scope_checks(plan, ctx, question, records, requested):
+    """A direct business plan must also verify the original literals it uses as filters."""
+    checked = {(r['scope_term'].casefold(), r['table'], r['column'])
+               for r in records if r.get('scope_term')}
+    originals = {v.casefold(): v for v in requested}
+    candidates = {}
+    for (table, column), values in query_filters(filter_code(plan, ctx), ctx).items():
+        for value in sorted(values):
+            if not 0 < len(value) <= 120 or (value, table, column) in checked:
+                continue
+            term = originals.get(value)
+            if term is None:
+                match = re.search(_term_pattern(value), question, re.I)
+                if not match:
+                    continue
+                term = match[0]
+            candidates.setdefault(term, []).append(ScopeCandidate(table=table, column=column))
+    return [ScopeCheck(term=term, candidates=fields) for term, fields in candidates.items()]
+
+
+def missing_filter_values(records, plan, ctx, requested, dictionary=None, *, mappings=()):
+    """Check each requested literal against its own field, including after a clarification."""
+    if not requested and not mappings:
+        return ''
+    code = filter_code(plan, ctx)
+    filters = query_filters(code, ctx)
+    all_values = set().union(*filters.values())
+    verified, selected = defaultdict(set), defaultdict(set)
+    for r in records:
+        if not r.get('scope_term') or not r['ok']:
+            continue
+        term, table, column = r['scope_term'].casefold(), r['table'], r['column']
+        for item in r['profile']['values']:
+            verified[term].add((table, column, item['value'].casefold()))
+        chosen = r.get('confirmed_value') or r.get('adopted_value')
+        if chosen is not None:
+            selected[term].add((table, column, chosen.casefold()))
+    missing = []
+    # A matched RHS identifies a category mapping block. Other labelled prose (metrics,
+    # grouping dimensions, output instructions) need not describe literal filters.
+    for value in requested_values(requested, mappings, verified.keys() | all_values):
+        key = value.casefold()
+        choices = selected[key] or verified[key] or confirmed_filters(dictionary or {}, value)
+        if choices:
+            if any(v.casefold() in filters.get((t, c), ()) for t, c, v in choices):
+                continue
+        elif key in all_values:
+            continue
+        missing.append(value)
     if missing:
-        return '问题中的筛选编号尚未体现在查询中：' + '、'.join(missing) + '。如字段归属不明，先按业务角色分组并提交候选字段查值'
+        return '请将下列原值分别用于各自核实的筛选字段：' + '、'.join(missing) + '。尚未核对的原值请逐项提交 scope_checks'
     return ''
 
 
-def repeats_confirmed_choice(plan, choice, members=()):
+def repeats_confirmed_choice(plan, choice, records):
     """A redundant citation may be dropped only when every query already applies the chosen filter."""
     if not choice or len(plan.scope_resolutions) != 1:
         return False
     decision = plan.scope_resolutions[0]
     value = choice['value'].casefold()
-    return (decision.field == choice['field'] and decision.value.casefold() == value
-            and applies_selected_values(plan.queries, choice['table'], choice['column'], members or [value],
-                                        exclusions=bool(members)))
+    if decision.field != choice['field'] or decision.value.casefold() != value:
+        return False
+    verified = {v['value'] for r in records
+                if r.get('scope_term') and r['ok'] and (r['table'], r['column']) == (choice['table'], choice['column'])
+                for v in r['profile']['values']}
+    return applies_selected_values(plan.queries, choice['table'], choice['column'], [value], verified)
 
 
-def applies_selected_values(queries, table, column, values, *, exclusions=False):
-    literals = {'"' + v.casefold().replace('"', '""') + '"' for v in values}
-    return all(_filter_literals(query_key(q.dax).casefold(), table, column, keep_quotes=True,
-                                variables=True, exclusions=exclusions, positive_only=not exclusions) == literals
-               for q in queries)
+def applies_selected_values(queries, table, column, values, verified, *, exclusions=False):
+    def quoted(items):
+        return {'"' + v.casefold().replace('"', '""') + '"' for v in items}
+
+    required = quoted(values)
+    allowed = required | quoted(verified)
+    for q in queries:
+        applied = _filter_literals(query_key(q.dax).casefold(), table, column, keep_quotes=True,
+                                   variables=True, exclusions=exclusions, positive_only=not exclusions)
+        if not required <= applied <= allowed:
+            return False
+    return True
 
 
 def filter_conflict(records, groups, plan):
@@ -535,7 +574,7 @@ def filter_conflict(records, groups, plan):
         term = r.get('scope_term', '')
         if not r['ok'] or not term or not groups[term.casefold()]['matches']:
             continue
-        values = _filter_literals(code, r['table'], r['column'])
+        values = _filter_literals(code, r['table'], r['column'], variables=True, exclusions=True)
         matched = {v.casefold() for v in r['profile']['matched_terms']}
         absent = {v.casefold() for v in r['search_terms']} - matched
         lost_zero = term.startswith('0') and term.isascii() and term.isdecimal() and str(int(term)) in values
@@ -595,20 +634,18 @@ def immediate_scope_question(groups, ctx, user_messages, bindings, dictionary):
             continue
         if not matches and group['misses']:
             names = [m['column'] for m in group['misses']]
-            if group.get('members') or not (any(_named_by_user(m.content, term, names) for m in turns)
+            if not (any(_named_by_user(m.content, term, names) for m in turns)
                     or any(m.name.casefold() == key for m in ctx.measures)):
-                return scope_question(group, wording(f'已在 {len(group["misses"])} 个候选字段核对代表原值“{term}”，均未命中。请确认字段或原值。', f'The value “{term}” was absent from {len(group["misses"])} candidate fields. Confirm the field or original value.'))
+                return scope_question(group, wording(f'已在 {len(group["misses"])} 个候选字段核对原值“{term}”，均未命中。请确认字段或原值。', f'The value “{term}” was absent from {len(group["misses"])} candidate fields. Confirm the field or original value.'))
         if len({(m['table'],m['column'],m['value']) for m in matches}) < 2:
             continue
-        if not group.get('members') and any(m['value'].casefold() != key or m.get('match_kind') for m in matches):
+        if any(m['value'].casefold() != key or m.get('match_kind') for m in matches):
             continue
         if any(b['literal'].casefold() == key for b in bindings):
             continue
         mappings = {(t, c, v.casefold()) for t, c, v in confirmed_filters(dictionary, term)}
         if len(mappings) == 1:
             continue
-        if group.get('members'):
-            return scope_question(group, wording('代表词在多个位置命中。请选择整组原值应使用的筛选字段。', 'The term matched multiple fields. Which field should filter this group of values?'))
         # A measure can establish the field even when the question uses its business
         # name. Leave the choice and its validation to the planner if such a filter exists.
         dax_literal = key.replace('"', '""')

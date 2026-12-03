@@ -9,7 +9,7 @@ from backend.database import encode
 from backend.engine.context.base import Measure
 from backend.model_prompt import ModelPrompt
 from backend.semantics import object_id
-from tests.test_analysis import Provider, plan, result, send
+from tests.test_analysis import Provider, mock_scope_reads, plan, result, send
 from tests.test_business_dictionary import term, url
 from tests.test_semantics import ready, setup
 
@@ -109,6 +109,7 @@ def test_two_rejections_execute_only_queries_with_all_confirmed_filters(setup, m
     for body in (convention(), convention(title='默认材料', filters=[{'object_id':other,'operator':'in','values':['P01']}])):
         assert client.post(url(model, '/items'), json=body).is_success
     material = 'TREATAS({"P01"},\'Dim Material\'[Material Code])'
+    reads = mock_scope_reads(monkeypatch, {"'Dim Material'[Material Code]": ['P01']})
     full = FULL.replace('[Actual Amount],', '[Actual Amount],'+material+',')
     bad = FULL if failed_rule==2 else f'EVALUATE ROW("金额",CALCULATE([Actual Amount],{material}))'
     plans = encode({'queries':[{'title':'基础', 'dax':full}, {'title':'分项', 'dax':bad}]})
@@ -118,6 +119,7 @@ def test_two_rejections_execute_only_queries_with_all_confirmed_filters(setup, m
     monkeypatch.setattr(app.state.chat.analysis, 'execute', lambda _, dax: (executed.append(dax), result())[1])
     assert send(client, conv, '分析 P01 费用')[-1]['partial']
     assert executed==[full] and len(provider.calls)==3
+    assert len(reads) == 1
     record=client.get(f"/api/conversations/{conv['id']}/messages").json()[-1]
     assert record['analysis_resume'] and '分项' in record['content']
 

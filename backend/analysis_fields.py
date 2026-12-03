@@ -38,7 +38,6 @@ class AnalysisFields:
         self.terms = {}
         self.settled = set()
         self.unchecked = {}
-        self.member_lists = {}
         self.redirected_searches = set()
         self.dictionary = None
         self.bindings = []
@@ -179,8 +178,6 @@ class AnalysisFields:
             }
             if p.basis:
                 r["reason"] = p.basis
-            if p.term.casefold() in self.member_lists:
-                r["scope_members"] = self.member_lists[p.term.casefold()]
             if r["ok"] and not owner:
                 owner = label
                 r["profile"]["dax_queries"] = [query]

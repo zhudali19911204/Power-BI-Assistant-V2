@@ -65,16 +65,15 @@ export function fieldEvidence(records = []) {
   }
   const queryLabels = new Map();
   return visible
+    .filter((record) => matchedFields.get(record.scope_term.toLowerCase()).size > 1)
     .map((record) => {
       // The original DAX owner may be hidden. Keep one expandable query per visible batch.
       const batch = batchQueries.get(record.query_label) || record;
       if (!queryLabels.has(batch)) queryLabels.set(batch, record.label);
       const queryLabel = queryLabels.get(batch);
       const queries = queryLabel === record.label ? batch.profile.dax_queries : [];
-      const status =
-        matchedFields.get(record.scope_term.toLowerCase()).size > 1 ? tr('多个候选命中') : tr('精确命中');
       return `<details class="field-evidence" data-field-evidence="${esc(record.id)}">
-    <summary>${icon('search')}<strong>${esc(record.label)} · ${esc(record.scope_term)} · ${esc(record.table)}[${esc(record.column)}]</strong><span>${status}</span>${icon('chevron-down')}</summary>
+    <summary>${icon('search')}<strong>${esc(record.label)} · ${esc(record.scope_term)} · ${esc(record.table)}[${esc(record.column)}]</strong><span>${tr('多个候选命中')}</span>${icon('chevron-down')}</summary>
     <div class="field-evidence-body">${record.reason ? `<p class="field-preview-note">${esc(record.reason)}</p>` : ''}
       ${exactEvidence(record, batch, queryLabel)}
       <button class="text-link" data-preview-model="${esc(record.model_id)}" data-preview-table="${esc(record.table)}" data-preview-column="${esc(record.column)}">${icon('table')}${tr('打开字段预览')}</button>

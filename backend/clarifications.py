@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .database import encode, now
+from .fields import field_ref
 from .language import wording
 
 
@@ -79,6 +80,27 @@ def save_card(db, message_id, card):
     db.execute('INSERT INTO message_clarifications VALUES (?,?,?)', (message_id, encode(card), now()))
 
 
+def scope_choice_text(term, table, column, value):
+    ref, literal = field_ref(table, column), encode(value)
+    return wording(f'本次将“{term}”按 {ref} 的实际取值 {literal} 筛选，保留已确定的其他口径',
+                   f'Filter {ref} using the verified value {literal} for “{term}” and keep other confirmed conditions')
+
+
+def single_value_card(card):
+    """Present a pending legacy group choice with its current, single-value meaning."""
+    binding = card.get('scope_binding', {})
+    if binding.get('members'):
+        term = binding['literal']
+        card['context'] = wording(f'请选择“{term}”的筛选字段。其他原值会逐项核对。',
+                                  f'Choose the filter field for “{term}”. Other values are checked individually.')
+        for option in card['options']:
+            choice = binding['choices'].get(option['id'])
+            if choice:
+                option['value'] = scope_choice_text(term, choice['table'], choice['column'], choice['value'])
+        binding.pop('members')
+    return card
+
+
 def resolve_answer(db, conversation_id, reply):
     latest = db.one('SELECT id,role,status FROM messages WHERE conversation_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1',
                     (conversation_id,))
@@ -87,7 +109,7 @@ def resolve_answer(db, conversation_id, reply):
     row = db.one('SELECT payload FROM message_clarifications WHERE message_id=?', (reply.message_id,))
     if not row:
         raise HTTPException(422, '此回复没有待确认的口径问题')
-    card = json.loads(row['payload'])
+    card = single_value_card(json.loads(row['payload']))
     option = next((o for o in card['options'] if o['id'] == reply.option_id), None)
     if reply.option_id and not option:
         raise HTTPException(422, '请选择当前问题提供的选项，或填写自定义口径')
@@ -95,15 +117,13 @@ def resolve_answer(db, conversation_id, reply):
         raise HTTPException(422, '请选择一个选项或补充你的口径')
     text = wording('口径确认 · ', 'Clarification · ') + f"{card['topic']}\n{card['question']}"
     if option:
-        text += wording('\n选择：', '\nSelection: ') + option['label'] + wording('\n采用口径：', '\nDefinition: ') + option['value']
         detail = option['detail']
-        choice = card.get('scope_binding', {}).get('choices', {}).get(option['id'])
+        binding = card.get('scope_binding', {})
+        choice = binding.get('choices', {}).get(option['id'])
         if choice:
             # The observation label belongs to the card's turn. Keep the field reference.
             detail = detail.removeprefix(choice['field'] + ' · ')
-            members = card['scope_binding'].get('members')
-            if members:
-                text += wording('\n该字段对应的完整原值清单：', '\nAll original values for this field: ') + encode(members)
+        text += wording('\n选择：', '\nSelection: ') + option['label'] + wording('\n采用口径：', '\nDefinition: ') + option['value']
         if detail:
             text += wording('\n选项说明：', '\nOption details: ') + detail
     if reply.supplement:

@@ -1,12 +1,10 @@
 import json
-import re
 from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from backend.analysis import readonly_query
 from backend.analysis_protocol import PlanFormatError, parse_plan, validate_action
 from backend.app import create_app
 from backend.database import encode, now
@@ -14,8 +12,8 @@ from backend.cancellation import GenerationCancelled
 from backend.engine.context.base import Column, Measure, ModelContext
 from backend.fields import FieldCheck, field_ref
 from backend.field_discovery import cached_check
-from backend.scope_checks import ScopeCheck, candidate_probes, identifier_lists, missing_group_filter, read_scope_batch, scope_members
-from tests.test_analysis import Provider, plan, result, send
+from backend.scope_checks import ScopeCheck, candidate_probes, identifier_lists, independent_scope_checks, missing_filter_values, read_scope_batch
+from tests.test_analysis import Provider, mock_scope_reads, plan, result, send
 from tests.test_clarifications import clarify, latest, reply
 from tests.test_field_discovery import profile
 
@@ -39,30 +37,14 @@ def case(tmp_path, monkeypatch):
     semantic = app.state.semantics.ensure(model, ctx)
     semantic.update(status='ready', coverage=len(semantic['entries']))
     app.state.semantics._store(model['id'], semantic)
-    s = SimpleNamespace(app=app, ctx=ctx, model=model, live=[], reads=[], amounts=[],
+    s = SimpleNamespace(app=app, ctx=ctx, model=model, live=[], amounts=[],
         values={field_ref(CC, 'CC Number'): ['887'], field_ref(CC, 'Legal Entity'): ['0887'],
                 field_ref(CE, 'Class 2'): ['Overhead']}, transform=lambda rows: rows)
     def live(*args, **kwargs):
         s.live.append(1)
         return model, ctx
-    class Session:
-        def __init__(self, *args):pass
-        def __enter__(self):return self
-        def __exit__(self, *args):pass
-        def query(self, dax, max_rows, timeout_seconds):
-            assert readonly_query(dax) == dax
-            s.reads.append(dax)
-            probes = re.findall(r'FILTER\(DISTINCT\((.*?)\), .*? == "((?:[^"]|"")*)"\) RETURN ROW\("__index", (\d+)', dax)
-            assert probes and max_rows == len(probes) + 1
-            rows = []
-            for ref, text, i in reversed(probes):
-                actual = next((v for v in s.values.get(ref, []) if v.casefold()==text.replace('""','"').casefold()), None)
-                rows.append({'[__index]': int(i), '[__match]': int(actual is not None), '[__value]': actual})
-            return s.transform(rows)
     monkeypatch.setattr(app.state.powerbi, 'require_live', live)
-    monkeypatch.setattr('backend.scope_checks._LiveSession', Session)
-    monkeypatch.setattr('backend.scope_checks.find_instances', lambda: [])
-    monkeypatch.setattr('backend.scope_checks.find_adomd_dll', lambda instances: 'test')
+    s.reads = mock_scope_reads(monkeypatch, s.values, lambda rows: s.transform(rows))
     monkeypatch.setattr(app.state.chat.analysis, 'execute', lambda model, dax: (s.amounts.append(dax), result())[1])
     with TestClient(app) as client:
         s.client = client
@@ -105,7 +87,7 @@ def test_conflicting_hits_ask_only_about_the_organization_then_resume(case, monk
     card = msg['clarification']
     assert '0887' in card['question'] and 'overhead' not in card['question'].lower()
     assert [o['label'] for o in card['options']][:2] == ['CC Number · 0887','Legal Entity · 0887']
-    assert 'Class 2' in card['context'] and 'Overhead' in card['context']
+    assert 'Overhead' not in card['context']
     provider = Provider([plan(BUSINESS_DAX), '125 [Q1]'])
     monkeypatch.setattr(s.app.state.settings,'provider',lambda:provider)
     assert reply(s.client,s.conv,msg,option='B').status_code==200 and s.amounts==[BUSINESS_DAX]
@@ -211,7 +193,7 @@ def test_0257_card_follows_the_eight_field_results_without_another_model_call(ca
     assert '0257' in card['question'] and 'overhead' not in card['question'].lower()
     assert {c['field']: c['column'] for c in card['scope_binding']['choices'].values()} == {
         'F3': 'Legal Entity', 'F5': 'Company Code'}
-    assert 'Class 2' in card['context'] and 'Overhead' in card['context']
+    assert 'Overhead' not in card['context']
 
 
 @pytest.mark.parametrize('source', ['user', 'alias', 'binding', 'dictionary', 'description', 'measure'])
@@ -338,7 +320,7 @@ def test_exact_probe_also_covers_a_resumed_equality_but_not_a_column_profile(cas
     s.values[field_ref(CC, 'CC Number')].append('0887')
     s.values[field_ref(CC, 'Active')] = ['Yes']
     active = {'term': 'Yes', 'candidates': [{'table': CC, 'column': 'Active'}]}
-    s.run([encode({'scope_checks': [ORG, active]}), plan(ACTIVE_DAX)])
+    s.run([encode({'scope_checks': [ORG, active, CATEGORY]}), plan(ACTIVE_DAX)])
     first = latest(s.client, s.conv)
     assert first['clarification'] and not reads
     profile_request = encode({'field_checks': [{'table': CC, 'column': 'Active'}]})
@@ -375,13 +357,16 @@ def test_uncovered_filter_still_reads_desktop_after_clarification(case, monkeypa
     else:
         assert reply(s.client, s.conv, first).status_code == 200
     assert len(reads) == 2 and s.amounts == [dax]
-    assert len(latest(s.client, s.conv)['field_previews']) == 1
+    records = latest(s.client, s.conv)['field_previews']
+    assert len([r for r in records if not r.get('scope_term')]) == 1
+    assert {r['scope_term'].casefold() for r in records if r.get('scope_term')} == (
+        set() if change == 'new_question' else {'0887', 'overhead'})
 
 
 def test_successive_cards_keep_original_evidence_and_covered_field_searches(case, monkeypatch):
     s = case
     reads = active_preview(monkeypatch, s)
-    s.run([encode({'field_checks': [ACTIVE_CHECK]}), clarify(COMPARISON_CARD)])
+    s.run([encode({'field_checks': [ACTIVE_CHECK]}), encode({'scope_checks': [ORG, CATEGORY]}), clarify(COMPARISON_CARD)])
     first = latest(s.client, s.conv)
     second = Provider([clarify({'topic': '期间', 'question': '采用哪个期间？',
                                 'options': [{'label': '本期', 'value': '采用本期'}, {'label': '上期', 'value': '采用上期'}]})])
@@ -439,7 +424,7 @@ def test_ai_requested_field_choice_uses_verified_options(case):
     card=latest(s.client,s.conv)['clarification']
     assert len(s.reads)==1 and len(s.provider.calls)==2 and not s.amounts
     assert len(card['scope_binding']['choices'])==2 and '猜测' not in encode(card)
-    assert 'Class 2' in card['context']
+    assert 'Overhead' not in card['context']
 
 
 def test_targeted_contains_lookup_can_resolve_a_term_after_an_exact_miss(case, monkeypatch):
@@ -470,7 +455,7 @@ def test_repeated_legacy_misses_get_a_targeted_batch_or_a_single_question(case, 
     def search(column):
         return encode({'field_checks':[{'table':CC,'column':column,'search_terms':['0887']}]})
     replies=[search('City'),search('Name'),search('CC Number')]
-    replies+=([encode({'scope_checks':[ORG]}),plan(BUSINESS_DAX),'125 [Q1]'] if switch_to_exact else [search('CC Number')])
+    replies+=([encode({'scope_checks':[ORG,CATEGORY]}),plan(BUSINESS_DAX),'125 [Q1]'] if switch_to_exact else [search('CC Number')])
     s.run(replies)
     assert reads==['City','Name'] and '连续两批未命中' in s.provider.calls[3][1][-1].content
     if switch_to_exact:
@@ -528,12 +513,12 @@ def test_two_unproductive_batches_stop_only_the_outstanding_term(case):
            encode({'scope_checks':[probes[1]]}),encode({'scope_checks':[probes[2]]})])
     assert len(s.reads)==2 and not s.amounts
     card=latest(s.client,s.conv)['clarification']
-    assert 'unknown' in card['question'] and 'Class 2' in card['context']
+    assert 'unknown' in card['question'] and 'Overhead' not in card['context']
 
 
 def test_previous_hits_are_checked_again_and_an_exact_miss_drops_the_hint(case):
     s=case
-    s.run([encode({'scope_checks':[CATEGORY]}),plan(BUSINESS_DAX),'125 [Q1]'])
+    s.run([encode({'scope_checks':[CATEGORY]}),plan(BUSINESS_DAX),'125 [Q1]'],text='分析 overhead 的费用')
     evidence=s.app.state.semantics.values
     assert evidence.preview_hints(s.model,'overhead')=={(CE,'Class 2')}
     assert not evidence.preview_hints({**s.model,'fingerprint':'changed'},'overhead')
@@ -605,7 +590,7 @@ CENTER_QUESTION = '2025 年 0257 成本中心 ' + ' '.join(CENTERS) + ' 不包�
 
 
 @pytest.mark.parametrize('lookup', [True, False])
-def test_representative_locates_column_and_omitted_members_are_restored_before_execution(case, lookup):
+def test_each_listed_value_is_read_and_omitted_filters_are_restored_before_execution(case, lookup):
     s=case
     s.values[field_ref(CC,'CC Number')]=CENTERS
     s.values[field_ref(CC,'Legal Entity')]=['0257']
@@ -624,45 +609,48 @@ def test_representative_locates_column_and_omitted_members_are_restored_before_e
     s.run(([encode({'scope_checks':groups})] if lookup else [])+
           [plan(incomplete),plan(dax(CENTERS)),'125 [Q1]'],text=CENTER_QUESTION)
     assert s.amounts==[dax(CENTERS)]
-    assert len(s.reads)==int(lookup)
-    assert all(v not in ''.join(s.reads) for v in CENTERS[1:])
+    assert len(s.reads)==1
+    assert all(v in ''.join(s.reads) for v in CENTERS)
     assert all(v in s.provider.calls[-2][1][-1].content for v in CENTERS[1:])
     if not lookup:
         assert all(v in s.provider.calls[-2][1][-1].content for v in ('0257','K812'))
-    if lookup:
-        r=next(r for r in latest(s.client,s.conv)['field_previews'] if r['scope_term']=='46000')
-        assert r['scope_members']==CENTERS and r['adopted_value']=='46000'
+    records=latest(s.client,s.conv)['field_previews']
+    assert {r['scope_term'] for r in records}.issuperset(CENTERS)
+    assert all('scope_members' not in r for r in records)
 
 
-def test_member_recovery_preserves_model_groups_and_does_not_invent_values_or_group_amounts():
+def test_legacy_members_become_independent_originals_and_do_not_invent_values_or_group_amounts():
     assert not identifier_lists('2024、2025 年金额 100,000 元')
     text='编码 A101 A102 A103 A104'
     scopes=[ScopeCheck(term='A101', members=['A102','A999'],candidates=ORG['candidates']),
             ScopeCheck(term='A103', members=['A104'],candidates=ORG['candidates'])]
-    assert scope_members(scopes,text,identifier_lists(text))=={'a101':['A101','A102'],'a103':['A103','A104']}
+    checks=independent_scope_checks(scopes,text,identifier_lists(text))
+    assert {c.term for c in checks}=={'A101','A102','A103','A104'}
+    assert all(not c.members for c in checks)
 
 
 def test_variable_filter_must_apply_the_list_to_the_verified_field():
-    records=[{'ok':True,'scope_term':'46000','scope_members':CENTERS,'table':CC,'column':'CC Number',
-              'profile':{'values':[{'value':'46000'}]}}]
+    records=[{'ok':True,'scope_term':v,'table':CC,'column':'CC Number',
+              'profile':{'values':[{'value':v}]}} for v in CENTERS]
     def check(col):
         dax=('DEFINE VAR targetCodes={'+','.join(CENTERS)+'} EVALUATE SUMMARIZECOLUMNS('
              +field_ref(CC,'CC Number')+',TREATAS(targetCodes,'+field_ref(CC,col)+'),"Amount",1)')
-        return missing_group_filter(records,parse_plan(plan(dax)),ModelContext())
+        ctx=ModelContext(tables={CC: [Column(c, 'string', CC) for c in ('CC Number', 'Name')]})
+        return missing_filter_values(records,parse_plan(plan(dax)),ctx,CENTERS)
     assert not check('CC Number') and CENTERS[-1] in check('Name')
 
 
-def test_repeated_partial_filter_does_not_ask_user_to_repeat_a_resolved_group(case):
+def test_repeated_partial_filter_does_not_ask_user_to_repeat_resolved_values(case):
     s=case
     s.values[field_ref(CC,'CC Number')]=CENTERS
     group={'term':'46000','candidates':[{'table':CC,'column':'CC Number'}]}
     partial=plan(f'EVALUATE CALCULATETABLE(ROW("A",1),TREATAS({{"46000"}},{field_ref(CC,"CC Number")}))')
     s.run([encode({'scope_checks':[group]}),partial,partial,partial],text='成本中心 '+' '.join(CENTERS))
     message=latest(s.client,s.conv)
-    assert not message['clarification'] and not s.amounts and '遗漏同组筛选原值' in message['content']
+    assert not message['clarification'] and not s.amounts and '筛选原值与核对结果不一致' in message['content']
 
 
-def test_group_confirmation_keeps_early_evidence_and_full_member_list(case, monkeypatch):
+def test_confirmation_preserves_all_individual_reads_and_binds_only_the_selected_value(case, monkeypatch):
     s=case
     columns=['CC Number','Name','Legal Entity','Active','City']
     candidates=[{'table':CC,'column':c} for c in columns]
@@ -673,7 +661,7 @@ def test_group_confirmation_keeps_early_evidence_and_full_member_list(case, monk
     s.run([encode({'scope_checks':groups})],text='成本中心 '+' '.join(CENTERS)+'，北区、甲方和海运的费用')
     first=latest(s.client,s.conv)
     binding=first['clarification']['scope_binding']
-    assert len(first['field_previews'])==20 and binding['members']==CENTERS
+    assert len(first['field_previews'])==55 and 'members' not in binding
     assert binding['choices']['A']['field']=='F1'
     def query(members):
         dax='EVALUATE CALCULATETABLE(ROW("Amount", 125),TREATAS({'+','.join(json.dumps(v) for v in members)+'},'+field_ref(CC,'CC Number')+'))'
@@ -684,14 +672,14 @@ def test_group_confirmation_keeps_early_evidence_and_full_member_list(case, monk
     resumed=Provider([query(CENTERS[:1])[1],valid,'125 [Q1]'])
     monkeypatch.setattr(s.app.state.settings,'provider',lambda:resumed)
     response=reply(s.client,s.conv,first,option='A')
-    assert response.status_code==200 and s.amounts==[complete] and len(s.reads)==1
+    assert response.status_code==200 and s.amounts==[complete] and len(s.reads)==2
     assert all(v in resumed.calls[0][1][-1].content for v in CENTERS)
 
 
 def test_two_ambiguous_terms_are_confirmed_in_sequence_from_the_original_read(case, monkeypatch):
     s=case
     s.values[field_ref(CC,'CC Number')]=CENTERS
-    s.values[field_ref(CC,'Name')]=CENTERS
+    s.values[field_ref(CC,'Name')]=[CENTERS[0]]
     for col in ('Class 1','CE Category'):
         s.values[field_ref(CE,col)]=['K812']
     groups=[{'term':CENTERS[0],'candidates':[{'table':CC,'column':c} for c in ('CC Number','Name')]},
@@ -712,6 +700,86 @@ def test_two_ambiguous_terms_are_confirmed_in_sequence_from_the_original_read(ca
     assert {(r['column'],r['confirmed_value']) for r in records if 'confirmed_value' in r}=={
         ('CC Number','46000'),('CE Category','K812')}
     assert len(s.reads)==1
+
+
+EXPENSE_VALUES = ['Material_LVA', 'Partner_Hospitality', 'Partner_Travelling']
+EXPENSE_QUESTION = ('取数规则如下\nDepreciation:Depreciation\nLow Value Assets:Material_LVA\n'
+                    'Hospitality:Partner_Hospitality\nTravel:Partner_Travelling\n指标:Amount\n单位:KCNY')
+
+
+def expense_query(detail_column):
+    pairs = [('Depreciation', 'Class 2'), *((v, detail_column) for v in EXPENSE_VALUES)]
+    return 'EVALUATE ROW(' + ','.join(
+        f'"{v}",CALCULATE([Amount],TREATAS({{"{v}"}},{field_ref(CE, col)}))' for v, col in pairs) + ')'
+
+
+@pytest.mark.parametrize('first_plan', ['legacy_members', 'partial_checks', 'direct_dax'])
+def test_each_expense_value_uses_its_own_exact_match_after_clarification(case, monkeypatch, first_plan):
+    s = case
+    s.values[field_ref(CE, 'Class 2')] = ['Depreciation']
+    s.values[field_ref(CE, 'CE Category')] = ['Depreciation']
+    s.values[field_ref(CE, 'Class 3I')] = EXPENSE_VALUES
+    column = {'table': CE, 'column': 'Class 2'}
+    dep = {'term': 'Depreciation', 'candidates': [column, {'table': CE, 'column': 'CE Category'}]}
+    question = EXPENSE_QUESTION
+    if first_plan == 'legacy_members':
+        plans = [encode({'scope_checks': [{**dep, 'members': EXPENSE_VALUES, 'aliases': [EXPENSE_VALUES[0]]}]})]
+    elif first_plan == 'partial_checks':
+        question = '取数规则如下\nDepreciation:Depreciation\n明细费用：' + '+'.join(EXPENSE_VALUES)
+        plans = [encode({'scope_checks': [{**dep, 'aliases': [EXPENSE_VALUES[0]]}]}),
+                 encode({'scope_checks': [{'term': v, 'candidates': [column]} for v in EXPENSE_VALUES]})]
+    else:
+        # A previous real read supplies CE Category as another candidate for the direct plan.
+        with s.app.state.db.connection() as db:
+            db.execute('INSERT INTO scope_value_hints VALUES (?,?,?,?,?)',
+                       (s.model['id'], s.model['fingerprint'], 'depreciation', CE, 'CE Category'))
+        plans = [plan(expense_query('Class 2'))]
+    s.run(plans, text=question)
+    msg = latest(s.client, s.conv)
+    records = msg['field_previews']
+    assert {r['scope_term'] for r in records} == {'Depreciation', *EXPENSE_VALUES}
+    for value in EXPENSE_VALUES:
+        by_column = {r['column']: r['profile']['values'] for r in records if r['scope_term'] == value}
+        assert by_column['Class 2'] == [] and by_column['Class 3I'] == [{'value': value}]
+    assert all(r['search_terms'] == [r['scope_term']] and 'scope_members' not in r for r in records)
+    binding = msg['clarification']['scope_binding']
+    assert binding['literal'] == 'Depreciation' and 'members' not in binding and not s.amounts
+    choice = next(k for k, v in binding['choices'].items() if v['column'] == 'Class 2')
+    provider = Provider([plan(expense_query('Class 2')), plan(expense_query('Class 3I')), '125 [Q1]'])
+    monkeypatch.setattr(s.app.state.settings, 'provider', lambda: provider)
+    assert reply(s.client, s.conv, msg, option=choice).status_code == 200
+    assert s.amounts == [expense_query('Class 3I')]
+    assert all(v in provider.calls[1][1][-1].content for v in EXPENSE_VALUES)
+    assert [b['literal'] for b in s.app.state.semantics.bindings(s.conv['id'])] == ['Depreciation']
+
+
+def test_pending_legacy_card_rechecks_its_other_values_before_executing(case, monkeypatch):
+    s = case
+    s.values[field_ref(CE, 'Class 2')] = ['Depreciation']
+    s.values[field_ref(CE, 'CE Category')] = ['Depreciation']
+    s.values[field_ref(CE, 'Class 3I')] = EXPENSE_VALUES
+    dep = {'term': 'Depreciation', 'candidates': [{'table': CE, 'column': c} for c in ('Class 2', 'CE Category')]}
+    s.run([encode({'scope_checks': [dep]})], text='分析 Depreciation 和 ' + '、'.join(EXPENSE_VALUES))
+    msg = latest(s.client, s.conv)
+    with s.app.state.db.connection() as db:
+        card = json.loads(db.execute('SELECT payload FROM message_clarifications WHERE message_id=?',
+                                     (msg['id'],)).fetchone()[0])
+        card['scope_binding']['members'] = ['Depreciation', *EXPENSE_VALUES]
+        card['options'][0]['value'] = '按 Class 2 筛选全部 4 个原值'
+        db.execute('UPDATE message_clarifications SET payload=? WHERE message_id=?', (encode(card), msg['id']))
+        for record in msg['field_previews']:
+            record['scope_members'] = card['scope_binding']['members']
+            db.execute('UPDATE field_observations SET result=? WHERE id=?', (encode(record), record['id']))
+    msg = latest(s.client, s.conv)
+    assert 'members' not in msg['clarification']['scope_binding']
+    assert '全部' not in msg['clarification']['options'][0]['value']
+    provider = Provider([plan(expense_query('Class 2')), plan(expense_query('Class 3I')), '125 [Q1]'])
+    monkeypatch.setattr(s.app.state.settings, 'provider', lambda: provider)
+    assert reply(s.client, s.conv, msg, option='A').status_code == 200
+    assert s.amounts == [expense_query('Class 3I')]
+    checked = latest(s.client, s.conv)['field_previews']
+    assert {r['scope_term'] for r in checked} == set(EXPENSE_VALUES)
+    assert all(r['profile']['values'] == [{'value': r['scope_term']}] for r in checked if r['column'] == 'Class 3I')
 
 
 def test_every_verified_field_is_selectable_on_the_card(case):

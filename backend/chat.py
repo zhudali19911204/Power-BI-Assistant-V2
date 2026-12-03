@@ -20,7 +20,7 @@ from .streaming import completion_events
 from .analysis import AnalysisService
 from .analysis_checkpoint import claim_checkpoint, scope_stamp
 from .analysis_scope import format_saved_scope
-from .clarifications import QUESTION_RULES, resolve_answer
+from .clarifications import QUESTION_RULES, resolve_answer, single_value_card
 from .language import language_scope, reply_instruction, wording
 from .images import ImageStore, IMAGE_RULES, multimodal_error
 from .engine.llm.diagnostics import GenerationReport
@@ -179,7 +179,11 @@ class ChatService:
                     message['analysis_resume'] = checkpoint['version']
             record=self.db.one('SELECT payload FROM message_clarifications WHERE message_id=?',(message['id'],))
             message['clarification']=(json.loads(record['payload']) | {'answered':index<last_user}) if record else None
-            if record:message['clarification'].pop('_field_sources',None)
+            if record:
+                card = message['clarification']
+                card.pop('_field_sources', None)
+                if not card['answered']:
+                    single_value_card(card)
         return rows
 
     def begin(self, conversation_id, body, settings, *, template=None, checkpoint=None):

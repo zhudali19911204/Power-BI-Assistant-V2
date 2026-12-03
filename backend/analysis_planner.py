@@ -42,11 +42,14 @@ from .scope_checks import (
     applies_selected_values,
     filter_conflict,
     identifier_lists,
+    independent_scope_checks,
     immediate_scope_question,
-    missing_group_filter,
+    mapping_blocks,
+    missing_filter_values,
+    query_scope_checks,
     repeats_confirmed_choice,
+    requested_values,
     scope_evidence,
-    scope_members,
     scope_question,
 )
 
@@ -74,10 +77,11 @@ class AnalysisPlanner:
         self.user_text = "\n".join(m.content for m in self.user_messages)
         run.messages = window.with_summary(run.messages)
         self.analysis_messages = run.messages[:]
+        legacy_values = []
         if run.checkpoint:
             restore_planner(self, run.checkpoint)
         else:
-            self.fields.prior, self.selected_choice = clarification_evidence(
+            self.fields.prior, self.selected_choice, legacy_values = clarification_evidence(
                 run.db, run.conversation["id"], run.model, run.ctx, run.body.clarification_reply
             )
         values = clarification_value_summary(self.fields.prior)
@@ -109,37 +113,25 @@ class AnalysisPlanner:
             )
             if question:
                 filter_question = question["content"]
+        self.filter_question = filter_question
         self.source_lists = identifier_lists(filter_question)
-        self.requested_filters = identifier_lists(filter_question, filters_only=True)
-        if self.source_lists:
-            self.planner_notes += (
-                "\n用户本次列举的原始编号，请按用户措辞判断各自角色、逐组定位字段并保留完整筛选："
-                + encode(self.source_lists)
-            )
-        self.selected_members = []
+        self.mappings, values = mapping_blocks(filter_question)
+        values.extend(legacy_values)
+        values.extend(v for listed in identifier_lists(filter_question, filters_only=True) for v in listed)
+        # Older cards/checkpoints list values that still need their own evidence.
+        for r in [*self.fields.prior, *self.fields.records]:
+            values.extend(r.get("scope_members", []))
+        if run.checkpoint:
+            values.extend(run.checkpoint.get("requested_filters", []))
+            for listed in run.checkpoint.get("member_lists", {}).values():
+                values.extend(listed)
+        self.requested_filters = list(dict.fromkeys(values))
+        if self.requested_filters:
+            self.planner_notes += "\n用户列举的筛选原值须逐值核对并保留：" + encode(self.requested_filters)
         if self.selected_choice:
-            self.selected_members = next(
-                (
-                    r["scope_members"]
-                    for r in reversed(self.fields.prior)
-                    if r.get("scope_members")
-                    and r.get("confirmed_value") == self.selected_choice["value"]
-                    and (r["table"], r["column"])
-                    == (self.selected_choice["table"], self.selected_choice["column"])
-                ),
-                [],
-            )
             self.planner_notes += "\n用户在口径确认卡中选定的查询筛选：" + encode(
                 {k: self.selected_choice[k] for k in ("table", "column", "value")}
             )
-        if run.body.clarification_reply and not run.body.clarification_reply.supplement:
-            prior_lists = {
-                r["scope_term"]: r["scope_members"] for r in self.fields.prior if r.get("scope_members")
-            }
-            if prior_lists:
-                self.planner_notes += "\n确认前的同组原值清单（只核对过代表词，查询沿用完整清单）：" + encode(
-                    prior_lists
-                )
         self.fields.bindings = []
         if run.chat.semantics and not run.commands:
             self.fields.bindings = run.chat.semantics.bindings(run.conversation["id"])
@@ -307,17 +299,18 @@ class AnalysisPlanner:
                     run.ctx,
                     self.requested_filters if stage == "analysis_plan" or strict_scope else (),
                 )
-                missing = missing_group_filter(*inputs, dictionary=self.fields.dictionary)
+                mappings = self.mappings if stage == "analysis_plan" or strict_scope else ()
+                missing = missing_filter_values(*inputs, self.fields.dictionary, mappings=mappings)
                 if missing and self.fields.dictionary is None and run.chat.semantics:
                     self.fields.dictionary = run.chat.semantics.get(run.model["id"])
-                    missing = missing_group_filter(*inputs, dictionary=self.fields.dictionary)
+                    missing = missing_filter_values(*inputs, self.fields.dictionary, mappings=mappings)
                 if missing:
-                    raise issue("queries", "missing_group_filter", missing)
+                    raise issue("queries", "missing_filter_value", missing)
             issues = convention_issues(parsed, self.conventions, run.ctx, self.text_fields)
             if issues:
                 raise PlanFormatError(issues)
         if not self.fields.records and repeats_confirmed_choice(
-            parsed, self.selected_choice, self.selected_members
+            parsed, self.selected_choice, self.fields.prior
         ):
             parsed = parsed.model_copy(update={"scope_resolutions": []})
         if parsed.scope_resolutions:
@@ -342,6 +335,10 @@ class AnalysisPlanner:
                         }
                     ]
                 )
+        if parsed.queries and prior:
+            conflict = filter_conflict(prior, scope_evidence(prior), parsed)
+            if conflict:
+                raise issue("queries", "missing_filter_value", conflict[1])
         if strict_scope and parsed.queries:
             self.validate_saved_filters(parsed)
         return parsed
@@ -352,17 +349,18 @@ class AnalysisPlanner:
         required = {}
         if self.selected_choice:
             choice = self.selected_choice
-            required[choice["table"], choice["column"]] = set(self.selected_members or [choice["value"]])
+            required[choice["table"], choice["column"]] = {choice["value"]}
         declarations = {d.field: d.value for d in plan.scope_resolutions}
         for r in self.fields.records:
             chosen = r.get("adopted_value") or declarations.get(r["label"])
             if chosen:
-                required.setdefault((r["table"], r["column"]), set()).update(
-                    r.get("scope_members") or [chosen]
-                )
+                required.setdefault((r["table"], r["column"]), set()).add(chosen)
         for (table, column), values in required.items():
-            if not applies_selected_values(plan.queries, table, column, values, exclusions=len(values) > 1):
-                raise issue("queries", "missing_group_filter", "查询未沿用已选定的字段和完整原值")
+            verified = {v["value"] for r in [*self.fields.prior, *self.fields.records]
+                        if r.get("scope_term") and r["ok"] and (r["table"], r["column"]) == (table, column)
+                        for v in r["profile"]["values"]}
+            if not applies_selected_values(plan.queries, table, column, values, verified, exclusions=len(values) > 1):
+                raise issue("queries", "missing_filter_value", "查询未沿用已选定的字段和原值")
 
     def independent_queries(self, raw, stage):
         """Keep only complete queries whose shared envelope and individual scope both validate."""
@@ -424,7 +422,6 @@ class AnalysisPlanner:
         run = self.run
         return {
             "confirmed_choice": self.selected_choice,
-            "confirmed_members": self.selected_members,
             "requested_filters": self.requested_filters,
             "conventions": self.conventions,
             "locked_scope": run.scope,
@@ -453,7 +450,7 @@ class AnalysisPlanner:
     def recover_format(self, raw, stage, error, *, fields_closed, minimal):
         run = self.run
         local_issues = all(
-            i["path"].startswith("queries[") or i["type"] == "missing_group_filter" for i in error.issues
+            i["path"].startswith("queries[") or i["type"] == "missing_filter_value" for i in error.issues
         )
         partial = self.independent_queries(raw, stage) if local_issues and not minimal else None
         # Save before the next model call or engine read. A cancelled or
@@ -592,8 +589,8 @@ class AnalysisPlanner:
                     problem = "尚未核对已确认的分析约定" + "".join(
                         "「" + self.conventions[ref]["title"] + "」" for ref in refs
                     )
-                elif "missing_group_filter" in issue_types:
-                    problem = "遗漏同组筛选原值"
+                elif "missing_filter_value" in issue_types:
+                    problem = "筛选原值与核对结果不一致"
                 elif "unknown_match" in issue_types:
                     problem = "引用的字段核对记录无效"
                 else:
@@ -625,7 +622,7 @@ class AnalysisPlanner:
                 ]
                 action = (
                     "重新规划"
-                    if issue_types & {"unknown_match", "missing_group_filter", "unchecked_convention"}
+                    if issue_types & {"unknown_match", "missing_filter_value", "unchecked_convention"}
                     else "纠正格式"
                 )
                 yield run.status(f"{stage_name}{problem}，正在{action}（{attempt + 1}/{MAX_FORMAT_RETRIES}）")
@@ -796,7 +793,7 @@ class AnalysisPlanner:
                 raise
             except PlanResponseError as exc:
                 if isinstance(exc.__cause__, PlanFormatError) and any(
-                    i["type"] in ("missing_group_filter", "unchecked_convention")
+                    i["type"] in ("missing_filter_value", "unchecked_convention")
                     for i in exc.__cause__.issues
                 ):
                     raise
@@ -821,12 +818,23 @@ class AnalysisPlanner:
                 return current  # Checked against its original Q before execution.
             if current.remaining_questions:
                 run.open_questions = current.remaining_questions[:]
-            self.fields.member_lists.update(
-                scope_members(
-                    current.scope_checks, self.user_text, self.source_lists, images=bool(run.body.image_ids)
+            scope_checks = current.scope_checks
+            if scope_checks:
+                proposed = {s.term.casefold() for s in scope_checks}
+                scope_checks = independent_scope_checks(
+                    scope_checks, self.filter_question, self.source_lists,
+                    requested=requested_values(self.requested_filters, self.mappings, proposed),
+                    images=bool(run.body.image_ids),
                 )
-            )
-            for scope in current.scope_checks:
+                extra_values = [s.term for s in scope_checks if s.term.casefold() not in proposed]
+                self.requested_filters = list(dict.fromkeys([*self.requested_filters, *extra_values]))
+                current = current.model_copy(update={"scope_checks": scope_checks})
+            elif current.queries:
+                scope_checks = query_scope_checks(
+                    current, run.ctx, self.filter_question, [*self.fields.prior, *self.fields.records],
+                    self.requested_filters,
+                )
+            for scope in scope_checks:
                 self.fields.terms.setdefault(scope.term.casefold(), scope.term)
             if current.clarification and self.fields.terms:
                 return current
@@ -836,11 +844,23 @@ class AnalysisPlanner:
                     return clarification
                 if not current.scope_checks:
                     continue
-            if current.scope_checks:
-                reason = yield from self.fields.check_scopes(current)
+            if scope_checks:
+                check_plan = AnalysisPlan(scope=current.scope, scope_checks=scope_checks)
+                reason = yield from self.fields.check_scopes(check_plan)
                 check_cancelled()
                 if reason:
-                    return self.fields.scope_fallback(current, reason)
+                    return self.fields.scope_fallback(check_plan, reason)
+                checked_terms = self.fields.terms.keys() | {
+                    r["scope_term"].casefold() for r in self.fields.prior if r.get("scope_term")
+                }
+                required = requested_values(self.requested_filters, self.mappings, checked_terms)
+                unprobed = [v for v in required if v.casefold() not in checked_terms]
+                if unprobed:
+                    feedback(check_plan)
+                    planning_messages.append(ChatMessage(
+                        "user", "下列原值还需逐项核对。请为每个原值分别提交候选字段：" + encode(unprobed)
+                    ))
+                    continue
                 pending_groups = (
                     g for k, g in self.fields.grouped_scopes().items() if k not in self.fields.settled
                 )
@@ -853,17 +873,26 @@ class AnalysisPlanner:
                 )
                 if self.immediate_question:
                     return AnalysisPlan(scope=current.scope, clarification=self.immediate_question)
-                if not run.budget.can_review_fields():
-                    return self.fields.scope_fallback(
-                        current,
-                        wording(
-                            "剩余时间不足以继续判断口径，已保留查值结果。",
-                            "There is no time left to clarify this definition. The field values are saved.",
-                        ),
+                missing = ""
+                if current.queries and stage == "analysis_plan":
+                    missing = missing_filter_values(
+                        [*self.fields.prior, *self.fields.records], current, run.ctx,
+                        self.requested_filters, self.fields.dictionary, mappings=self.mappings,
                     )
-                feedback(current)
-                yield run.status("字段取值已返回，正在结合语义和已有口径规划查询")
-                continue
+                if current.scope_checks or missing:
+                    if not run.budget.can_review_fields():
+                        return self.fields.scope_fallback(
+                            check_plan,
+                            wording(
+                                "剩余时间不足以继续判断口径，已保留查值结果。",
+                                "There is no time left to clarify this definition. The field values are saved.",
+                            ),
+                        )
+                    feedback(check_plan)
+                    if missing:
+                        planning_messages.append(ChatMessage("user", missing))
+                    yield run.status("字段取值已返回，正在结合语义和已有口径规划查询")
+                    continue
             if current.field_checks:
                 stalled = stalled_searches(self.fields.records, current.field_checks, run.body.content)
                 if stalled:

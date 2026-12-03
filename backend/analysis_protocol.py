@@ -162,8 +162,8 @@ def correction_prompt(error, stage):
                 '仅关联对象的约定按用途使用，展示约定可在 scope 中点名说明。'
                 '若用户已明确覆盖、该约定不适用或由等价表达实现，保留正确口径，在对应查询的 convention_exceptions 中用编号说明具体依据。'
                 '业务含义确实有歧义时返回 clarification。')
-    if any(item['type'] == 'missing_group_filter' for item in error.issues):
-        return str(error) + '。保持字段、包含或排除方向和其他口径，返回使用完整清单的查询计划。'
+    if any(item['type'] == 'missing_filter_value' for item in error.issues):
+        return str(error) + '。每个原值独立核对字段，保留其包含或排除方向和其他已确认口径。'
     if any(item['type'] == 'unknown_match' for item in error.issues):
         return ('上次计划引用的字段核对编号和原值无法在本轮配对，查询尚未执行。'
                 '用户已确认的筛选直接按选定的表、字段和完整原值写入 DAX，保留前导零，省略这项 scope_resolutions。'

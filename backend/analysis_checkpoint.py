@@ -93,7 +93,7 @@ def save_checkpoint(run, planner, pending):
         "semantic_closed": planner.semantic_closed,
         "terms": fields.terms,
         "settled": sorted(fields.settled),
-        "member_lists": fields.member_lists,
+        "requested_filters": planner.requested_filters,
         "unchecked": {
             k: [[t, c, reason] for (t, c), reason in v.items()] for k, v in fields.unchecked.items()
         },
@@ -117,7 +117,6 @@ def restore_planner(planner, saved):
     fields.reused = {r["id"]: r for r in fields.prior if r["id"] in saved["reused"]}
     fields.terms = saved["terms"]
     fields.settled = set(saved["settled"])
-    fields.member_lists = saved["member_lists"]
     fields.unchecked = {
         k: {(t, c): reason for t, c, reason in items} for k, items in saved["unchecked"].items()
     }
