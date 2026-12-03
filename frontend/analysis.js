@@ -26,7 +26,7 @@ export function analysisEvidence(queries) {
               `<p class="analysis-result-note"><strong>${esc(note.title)}</strong>　${esc(note.reason)}</p>`
           )
           .join('')}
-        ${query.ok ? (rows.length ? `<div class="analysis-table-toolbar"><span>${rows.length > preview.length ? tr('预览前 {0} 行 · 已保留 {1} 行', preview.length, rows.length) : tr('{0} 行 · {1} 列', rows.length, columns.length)}</span><button type="button" class="text-link" data-table-expand="${esc(query.id)}" aria-haspopup="dialog">${icon('expand')}${tr('放大查看')}</button></div><div class="analysis-result-table">${resultTable(columns, preview)}</div>` : `<p class="analysis-empty-result">${tr('查询成功，但没有符合条件的数据。不能据此将业务指标认定为零。')}</p>`) : `<p class="analysis-query-error">${esc(serviceText(query.error))}</p>`}
+        ${query.ok ? (rows.length ? `<div class="analysis-table-toolbar"><span>${rows.length > preview.length ? tr('预览前 {0} 行 · 已保留 {1} 行', preview.length, rows.length) : tr('{0} 行 · {1} 列', rows.length, columns.length)}</span><button type="button" class="text-link" data-table-expand="${esc(query.id)}" aria-haspopup="dialog">${icon('expand')}${tr('放大查看')}</button></div><div class="analysis-result-table" tabindex="0" role="region" aria-label="${tr('可滚动表格')}">${resultTable(columns, preview)}</div>` : `<p class="analysis-empty-result">${tr('查询成功，但没有符合条件的数据。不能据此将业务指标认定为零。')}</p>`) : `<p class="analysis-query-error">${esc(serviceText(query.error))}</p>`}
         ${(query.warnings || []).map((w) => `<p class="analysis-result-note">${esc(serviceText(w))}</p>`).join('')}
         ${rows.length > preview.length ? `<p class="analysis-result-note">${tr('放大查看或下载可查看本次保留的全部结果。')}</p>` : ''}
         ${

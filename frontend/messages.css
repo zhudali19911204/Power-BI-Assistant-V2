@@ -303,16 +303,38 @@
   text-underline-offset: 3px;
 }
 .markdown-table {
-  overflow-x: auto;
+  min-width: 0;
+  max-width: 100%;
   margin: 16px 0 22px;
   border: 1px solid var(--border);
   border-radius: 7px;
 }
+.markdown-table .analysis-table-toolbar {
+  margin: 0;
+  padding: 3px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.markdown-table-scroll {
+  overflow: auto;
+  overscroll-behavior-x: contain;
+  border-radius: inherit;
+}
+.markdown-table-scroll:has(> .wide-data-table) {
+  max-height: min(60vh, 32rem);
+}
+.markdown-table-scroll:focus-visible,
+.analysis-evidence .analysis-result-table:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
 .markdown-table table {
   border-collapse: collapse;
   width: 100%;
-  min-width: 260px;
+  overflow-wrap: normal;
   font-size: var(--font-body);
+}
+.markdown-table .md-long-token {
+  overflow-wrap: anywhere;
 }
 .markdown-table :is(th, td) {
   border-bottom: 1px solid var(--border);
@@ -339,6 +361,48 @@
 }
 .markdown-table .md-align-left {
   text-align: left;
+}
+/* Size data columns to their contents and let the viewport scroll across the table. */
+:is(.markdown-table, .analysis-result-table) table.wide-data-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.wide-data-table .table-cell-text {
+  display: inline-block;
+  width: max-content;
+  max-width: min(40ch, 65vw);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+.wide-data-table tr > :first-child .table-cell-text {
+  max-width: min(22ch, 30vw);
+}
+.wide-data-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.wide-data-table tbody tr {
+  background: var(--surface);
+}
+.wide-data-table tbody tr:nth-child(even) {
+  background: var(--surface-subtle);
+}
+.wide-data-table tr > :first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  box-shadow: inset -1px 0 var(--border);
+}
+.wide-data-table tbody td:first-child {
+  z-index: 1;
+  background: inherit;
+}
+.wide-data-table thead th:first-child {
+  z-index: 3;
 }
 @media (max-width: 700px) {
   .message.assistant .message-content {

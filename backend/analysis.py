@@ -14,8 +14,10 @@ from .analysis_checkpoint import remaining_tasks, save_checkpoint
 from .analysis_planner import AnalysisPlanner
 from .analysis_prompts import SUMMARY_SYSTEM as SUMMARY_SYSTEM
 from .analysis_prompts import plan_system as plan_system
-from .analysis_protocol import PlanResponseError, parse_plan as parse_plan
+from .analysis_protocol import PlanResponseError
+from .analysis_protocol import parse_plan as parse_plan
 from .analysis_queries import AnalysisQueries
+from .analysis_scope import SCOPE_HEADINGS, scope_markdown
 from .analysis_summary import summarize
 from .cancellation import GenerationCancelled, cancelled_text, check_cancelled, close_cancelled_provider
 from .clarifications import ClarificationQuestion, card_markdown
@@ -410,8 +412,8 @@ class AnalysisRun:
     def analyze_queries(self, planner, plan, saved_scope, pause):
         version = None
         self.scope = self.scope or (plan.scope if plan else "")
-        if self.scope:
-            self.display = wording("### 分析口径", "### Analysis scope") + "\n\n" + self.scope + "\n\n"
+        if self.scope.strip():
+            self.display = wording(*SCOPE_HEADINGS) + "\n\n" + scope_markdown(self.scope) + "\n\n"
             yield encode({"type": "delta", "text": self.display}) + "\n"
             self.save_partial()
         queries = AnalysisQueries(self, planner, self.scope)

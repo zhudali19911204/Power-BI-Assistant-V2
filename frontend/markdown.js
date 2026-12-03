@@ -1,5 +1,8 @@
 import { escapeHtml } from './html.js';
 import { codeBlock } from './code_blocks.js';
+import { icon } from './icons.js';
+import { tr } from './i18n.js';
+import { WIDE_TABLE_COLUMNS } from './table_reader.js';
 import MarkdownIt from './vendor/markdown-it.mjs';
 
 export { escapeHtml };
@@ -32,12 +35,30 @@ for (const rule of ['th_open', 'td_open']) {
       token.attrs.splice(style, 1);
       if (align) token.attrJoin('class', 'md-align-' + align[1]);
     }
-    return renderer.renderToken(tokens, index, options);
+    if (rule === 'th_open') token.attrSet('scope', 'col');
+    // Let long identifiers wrap in a small table while keeping ordinary words and amounts intact.
+    if (/\S{40}/u.test(tokens[index + 1].content)) token.attrJoin('class', 'md-long-token');
+    return renderer.renderToken(tokens, index, options) + '<span class="table-cell-text">';
   };
 }
-parser.renderer.rules.table_open = () => '<div class="markdown-table"><table>\n';
-parser.renderer.rules.table_close = () => '</table></div>\n';
+for (const rule of ['th_close', 'td_close']) {
+  parser.renderer.rules[rule] = (tokens, index, options, env, renderer) =>
+    '</span>' + renderer.renderToken(tokens, index, options);
+}
+parser.renderer.rules.table_open = (tokens, index, options, env) => {
+  let columns = 0;
+  for (let i = index + 1; i < tokens.length && tokens[i].type !== 'thead_close'; i++) {
+    if (tokens[i].type === 'th_open') columns++;
+  }
+  const wide = columns >= WIDE_TABLE_COLUMNS;
+  const toolbar =
+    wide && env.expandTables
+      ? `<div class="analysis-table-toolbar"><span>${tr('{0} 列', columns)}</span><button type="button" class="text-link" data-reply-table-expand aria-haspopup="dialog">${icon('expand')}${tr('放大查看')}</button></div>`
+      : '';
+  return `<div class="markdown-table">${toolbar}<div class="markdown-table-scroll" tabindex="0" role="region" aria-label="${tr('可滚动表格')}"><table${wide ? ' class="wide-data-table"' : ''}>\n`;
+};
+parser.renderer.rules.table_close = () => '</table></div></div>\n';
 
-export function markdown(text) {
-  return parser.render(String(text ?? ''));
+export function markdown(text, { expandTables = false } = {}) {
+  return parser.render(String(text ?? ''), { expandTables });
 }

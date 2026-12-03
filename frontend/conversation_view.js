@@ -22,7 +22,7 @@ export function createConversationView(getView) {
         ? imageGallery(m.images) + '<p>' + esc(m.content).replace(/\n/g, '<br>') + '</p>'
         : m.clarification && m.status !== 'error' && m.status !== 'cancelled'
           ? ''
-          : markdown(m.content),
+          : markdown(m.content, { expandTables: true }),
     artifacts: (m) =>
       fieldEvidence(m.field_previews || []) +
       clarificationCard(m) +

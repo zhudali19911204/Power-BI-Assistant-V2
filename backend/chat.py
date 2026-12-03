@@ -19,6 +19,7 @@ from .validation import candidates, validate
 from .streaming import completion_events
 from .analysis import AnalysisService
 from .analysis_checkpoint import claim_checkpoint, scope_stamp
+from .analysis_scope import format_saved_scope
 from .clarifications import QUESTION_RULES, resolve_answer
 from .language import language_scope, reply_instruction, wording
 from .images import ImageStore, IMAGE_RULES, multimodal_error
@@ -165,6 +166,8 @@ class ChatService:
             for artifact in message["artifacts"]:
                 artifact["validation"] = json.loads(artifact["validation"])
             message['analysis']=self.analysis.records(message['id'])
+            if conv['mode'] == 'analysis' and message['role'] == 'assistant' and message['status'] != 'streaming':
+                message['content'] = format_saved_scope(message['content'], message['analysis'])
             message['images']=self.images.metadata(message['id'])
             message['generations']=generation_records(self.db,message['id'])
             message['field_previews']=self.analysis.field_records(message['id'])

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {parseHTML} from 'linkedom';
 import {analysisEvidence} from '../frontend/analysis.js';
+import {markdown} from '../frontend/markdown.js';
 import {createTableTools} from '../frontend/table_reader.js';
 
 const html=await readFile(new URL('../frontend/index.html',import.meta.url),'utf8');
@@ -58,4 +59,52 @@ test('reopening uses the current saved result and resets only the readers scroll
   data.rows=[{月份:'2026-12',金额:199}];f.tools.handleClick(f.opener);
   assert.equal(f.reader.querySelectorAll('tbody tr').length,1);assert.equal(body.scrollTop,0);assert.equal(body.scrollLeft,0);
   assert.equal(f.root.scrollTop,240);
+});
+
+test('a wide table in the reply opens its own formatted snapshot and keeps the original scroll position', () => {
+  const f = fixture();
+  const article = f.document.createElement('article');
+  article.className = 'message streaming';
+  const columns = ['Company Code', '年', 'Depreciation', 'License', 'Personnel', 'External Testing',
+    'Other External Services', 'Maintenance', 'Spare Parts', 'Low Value Assets', 'Hospitality', 'Travel'];
+  const values = ['0257', '2022', '19,212.4', '21,002.4', '56,805.4', '72,728.2',
+    '2,851.5', '10,811.4', '8,831.9', '—', '—', '—'];
+  const row = cells => '| ' + cells.join(' | ') + ' |';
+  const table = [row(columns), row(columns.map(() => '---:')), row(values)].join('\n');
+  article.innerHTML = markdown('| A | B |\n|---|---|\n|1|2|\n\n' + table + '\n\n' + table.replace('2022', '**2023**'), {expandTables: true});
+  f.root.append(article);
+  const [small, first, second] = article.querySelectorAll('.markdown-table');
+  assert.equal(small.querySelector('[data-reply-table-expand], .wide-data-table'), null);
+  assert.equal(first.querySelectorAll('th[scope="col"]').length, 12);
+  assert.deepEqual([...first.querySelectorAll('td')].map(cell => cell.textContent), values);
+  const viewport = second.querySelector('.markdown-table-scroll');
+  assert.equal(viewport.getAttribute('tabindex'), '0');
+  viewport.scrollLeft = 180;
+  const opener = second.querySelector('[data-reply-table-expand]');
+  assert.equal(f.tools.handleClick(opener), true);
+  assert.ok(f.reader.open && f.reader.querySelector('.table-reader-footer').hidden);
+  assert.equal(f.reader.querySelector('#table-reader-title').textContent, '回复中的表格');
+  assert.equal(f.reader.querySelector('[data-table-reader-download]').getAttribute('href'), null);
+  assert.equal(f.reader.querySelector('.wide-data-table td.md-align-right strong').textContent, '2023');
+  assert.ok(f.reader.querySelector('[data-table-reader-summary]').textContent.includes('1 行 · 12 列'));
+  second.querySelector('strong').textContent = '2024';
+  assert.equal(f.reader.querySelector('td strong').textContent, '2023');
+  f.tools.handleClick(f.reader.querySelector('[data-table-reader-close]'));
+  assert.equal(viewport.scrollLeft, 180);
+
+  f.tools.handleClick(f.opener);
+  assert.equal(f.reader.querySelector('.table-reader-footer').hidden, false);
+  assert.equal(f.reader.querySelectorAll('tbody tr').length, 65);
+  assert.equal(f.reader.querySelector('[data-table-reader-download]').getAttribute('href'), '/api/analysis/saved-query/csv');
+});
+
+test('a wide saved query keeps text codes and numeric values in both preview and reader', () => {
+  const columns = ['公司代码', '年', '金额', '描述', '数量', '备注'];
+  const record = Object.fromEntries(columns.map((column, i) => [column, ['0257', 2022, 19212.4, '<长描述>', 0, null][i]]));
+  const f = fixture(query({columns, rows: [record]}));
+  f.tools.handleClick(f.opener);
+  for (const root of [f.evidence, f.reader]) {
+    const cells = root.querySelectorAll('.wide-data-table td > .table-cell-text');
+    assert.deepEqual([...cells].map(cell => cell.textContent), ['0257', '2022', '19212.4', '<长描述>', '0', '空值']);
+  }
 });
