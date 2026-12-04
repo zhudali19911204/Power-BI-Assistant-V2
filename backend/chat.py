@@ -21,8 +21,9 @@ from .streaming import completion_events
 from .analysis import AnalysisService
 from .analysis_checkpoint import claim_checkpoint, scope_stamp
 from .analysis_scope import format_saved_scope
-from .clarifications import QUESTION_RULES, resolve_answer, single_value_card
-from .scope_checks import SCOPE_RECOMMENDATION_VERSION, recommend_filter_option, scope_evidence
+from .clarifications import QUESTION_RULES, card_markdown, resolve_answer, single_value_card
+from .scope_checks import (SCOPE_RECOMMENDATION_VERSION, card_scope, offer_scope_expansion, pending_scope_ids,
+                           recommend_filter_option, scope_evidence)
 from .language import language_scope, reply_instruction, wording
 from .images import ImageStore, IMAGE_RULES, multimodal_error
 from .engine.llm.diagnostics import GenerationReport
@@ -186,12 +187,47 @@ class ChatService:
                 sources = card.pop('_field_sources', None)
                 if not card['answered']:
                     single_value_card(card)
-                    if (sources and sources.get('recommendation_version') != SCOPE_RECOMMENDATION_VERSION
-                            and card.get('scope_binding') and index == len(rows)-1
-                            and message['status'] == 'complete' and not message['model_stale']):
-                        self._recommend_pending_field(card, sources, conv, rows,
-                                                      rows[last_user]['content'] if last_user >= 0 else '')
+                    if (sources and index == len(rows)-1 and message['status'] == 'complete'
+                            and not message['model_stale']):
+                        if card.get('scope_binding') and sources.get('recommendation_version') != SCOPE_RECOMMENDATION_VERSION:
+                            self._recommend_pending_field(card, sources, conv, rows,
+                                                          rows[last_user]['content'] if last_user >= 0 else '')
+                        elif (conv['mode'] == 'analysis' and 'scope_expansion' not in card
+                              and card['topic'] in ('筛选口径', 'Filter scope')
+                              and card['options'][0]['label'] in ('指定字段和取值', 'Specify field and value')):
+                            self._upgrade_pending_expansion(conv, rows, record['payload'])
         return rows
+
+    def _upgrade_pending_expansion(self, conv, history, payload):
+        """Make the new action selectable on an existing, still-open no-match card."""
+        message = history[-1]
+        card = json.loads(payload)
+        sources = card['_field_sources']
+        ids = set(sources['ids'])
+        records = [r for m in history for r in m['field_previews'] if m is message or r['id'] in ids]
+        groups = scope_evidence(records)
+        group = card_scope(card, groups)
+        if not group or group['matches'] or not group['misses']:
+            return
+        model = self.powerbi.get(conv['model_id'])
+        if model['snapshot_released'] or sources['source'][:2] != [model['id'], model['fingerprint']]:
+            return
+        entries = self.semantics.get(model['id'])['entries'] if self.semantics else ()
+        with language_scope('en' if card['topic'] == 'Filter scope' else 'zh-CN'):
+            old_text = card_markdown(card)
+            offer_scope_expansion(card, group, context_from_dict(model['context']), entries)
+            new_text = card_markdown(card)
+        sources['pending_ids'] = pending_scope_ids(groups, group['term'].casefold(), records)
+        with self.db.connection() as db:
+            updated = db.execute(
+                'UPDATE message_clarifications SET payload=? WHERE payload=? AND message_id=? AND message_id='
+                '(SELECT id FROM messages WHERE conversation_id=? ORDER BY rowid DESC LIMIT 1)',
+                (encode(card), payload, message['id'], conv['id'])).rowcount
+            if updated and new_text != old_text:
+                db.execute('UPDATE messages SET content=replace(content,?,?) WHERE id=?',
+                           (old_text, new_text, message['id']))
+        message['clarification'].update(options=card['options'], scope_expansion=card['scope_expansion'])
+        message['content'] = message['content'].replace(old_text, new_text)
 
     def _recommend_pending_field(self, card, sources, conv, history, user_text):
         """Apply current advice to an open exact-match card only while its original evidence still agrees."""

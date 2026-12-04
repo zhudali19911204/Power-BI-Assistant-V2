@@ -48,6 +48,22 @@ test('one option and supplemental text produce a reply tied to the exact questio
   assert.ok(!reply.content.includes('按 CE Category 筛选人员费用'));
 });
 
+test('expanding the search is an explicit choice with its own confirmation',()=>{
+  const m=message();
+  m.clarification.options.push({id:'C',label:'继续扩大查询范围',value:'在另外 6 个字段中精确查找原值“0257”'});
+  m.clarification.scope_expansion={option_id:'C',term:'0257'};
+  const before=rootFor(clarificationCard(m));
+  assert.ok(before.querySelector('input[value="C"]'));
+  assert.equal(before.querySelector('[checked]'),null);
+  assert.throws(()=>clarificationReply(m),/请选择/);
+  m.clarificationDraft={optionId:'C'};
+  const selected=rootFor(clarificationCard(m));
+  assert.equal(selected.querySelector('[data-confirm-clarification]').textContent.trim(),'确认并查询');
+  const reply=clarificationReply(m,m.clarificationDraft);
+  assert.deepEqual(reply.clarification_reply,{message_id:m.id,option_id:'C',supplement:''});
+  assert.ok(reply.content.includes('查询请求：') && !reply.content.includes('采用口径：'));
+});
+
 test('custom and supplement-only answers are accepted but an empty confirmation is rejected',()=>{
   assert.throws(()=>clarificationReply(message(),{}),/选项|补充/);
   assert.throws(()=>clarificationReply(message(),{optionId:'custom'}),/口径|补充/);

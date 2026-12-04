@@ -9,6 +9,7 @@ from backend.analysis_protocol import PlanFormatError, parse_plan, validate_acti
 from backend.app import create_app
 from backend.database import encode, now
 from backend.cancellation import GenerationCancelled
+from backend.clarifications import card_markdown
 from backend.engine.context.base import Column, Measure, ModelContext, Relationship
 from backend.fields import FieldCheck, field_ref
 from backend.field_discovery import cached_check
@@ -99,6 +100,109 @@ def test_conflicting_hits_ask_only_about_the_organization_then_resume(case, monk
         {'literal':'0887','table_name':CC,'column_name':'Legal Entity'}]
     prior=s.client.get(f"/api/conversations/{s.conv['id']}/messages").json()[1]
     assert [r['column'] for r in prior['field_previews'] if r.get('confirmed_value')=='0887']==['Legal Entity']
+
+
+@pytest.mark.parametrize('legacy', [False, True])
+def test_expand_a_missed_value_only_on_request_then_confirm_the_verified_field(case, monkeypatch, legacy):
+    s = case
+    columns = ['CC Number', 'Legal Entity', 'Name', 'City', 'CC Cluster Number']
+    missed = {'term': '0257', 'candidates': [{'table': CC, 'column': c} for c in columns]}
+    s.values[field_ref('Dim_Plant', 'Company Code')] = ['0257']
+    other = {'term': '北区', 'candidates': [{'table': CC, 'column': c} for c in ('Name', 'City')]}
+    for column in ('Name', 'City'):
+        s.values[field_ref(CC, column)] = ['北区', '257']
+    s.run([encode({'scope_checks': [missed, other]})], text='分析 0257 和北区的费用')
+    first = latest(s.client, s.conv)
+    if legacy:
+        db = s.app.state.db
+        card = json.loads(db.one('SELECT payload FROM message_clarifications WHERE message_id=?',
+                                 (first['id'],))['payload'])
+        option_id = card.pop('scope_expansion')['option_id']
+        card['options'] = [o for o in card['options'] if o['id'] != option_id]
+        card['context'] = '已在 5 个候选字段核对原值“0257”，均未命中。请确认字段或原值。'
+        card['_field_sources'].pop('pending_ids')
+        db.execute('UPDATE message_clarifications SET payload=? WHERE message_id=?', (encode(card), first['id']))
+        db.execute('UPDATE messages SET content=? WHERE id=?', (card_markdown(card), first['id']))
+        first = latest(s.client, s.conv)
+    card = first['clarification']
+    assert [o['label'] for o in card['options']] == ['指定字段和取值', '补充业务定义', '继续扩大查询范围']
+    assert '5 个候选字段' in card['context'] and '继续扩大查询范围' in first['content']
+    assert len(s.reads) == len(s.provider.calls) == 1 and not s.amounts
+
+    res = reply(s.client, s.conv, first, option=card['options'][2]['id'])
+    events = [json.loads(line) for line in res.text.splitlines()]
+    second = latest(s.client, s.conv)
+    assert events[-1]['type'] == 'done' and second['clarification']['scope_binding']['literal'] == '0257'
+    assert len(s.reads) == 2 and len(s.provider.calls) == 1 and not s.amounts
+    assert s.app.state.semantics.bindings(s.conv['id']) == []
+    assert all(field_ref(CC, c) not in s.reads[1] for c in columns)
+    assert {r['scope_term'] for r in second['field_previews']} == {'0257'}
+    assert '== "0257"' in s.reads[1] and '== "257"' not in s.reads[1]
+    choice = second['clarification']['scope_binding']['choices']['A']
+    assert (choice['table'], choice['column'], choice['value']) == ('Dim_Plant', 'Company Code', '0257')
+    assert reply(s.client, s.conv, first, option=card['options'][2]['id']).status_code == 409
+    assert reply(s.client, s.conv, second, option='A').status_code == 200
+    third = latest(s.client, s.conv)
+    assert third['clarification']['scope_binding']['literal'] == '北区' and not s.amounts
+    dax = f'EVALUATE SUMMARIZECOLUMNS(TREATAS({{"0257"}}, {field_ref("Dim_Plant", "Company Code")}), ' \
+          f'TREATAS({{"北区"}}, {field_ref(CC, "City")}), "Amount", 125)'
+    monkeypatch.setattr(s.app.state.settings, 'provider', lambda: Provider([plan(dax), '125 [Q1]']))
+    assert reply(s.client, s.conv, third, option='B').status_code == 200
+    assert s.amounts == [dax] and len(s.reads) == 2
+
+
+def test_each_expansion_checks_one_new_batch_until_the_fields_are_exhausted(case):
+    s = case
+    s.ctx.tables['More'] = [Column(f'Field {n:02}', 'string', 'More') for n in range(40)]
+    s.ctx.tables['More'].append(Column('Amount', 'double', 'More'))
+    first_check = {'term': '0257', 'candidates': [{'table': CC, 'column': 'CC Number'}]}
+    s.run([encode({'scope_checks': [first_check]})], text='分析 0257 的费用')
+    message = latest(s.client, s.conv)
+    checked = {(CC, 'CC Number')}
+    for n in (1, 2):
+        response = reply(s.client, s.conv, message, option=message['clarification']['scope_expansion']['option_id'],
+                         supplement="优先查 'More'[Field 39]" if n == 1 else '')
+        assert response.status_code == 200
+        message = latest(s.client, s.conv)
+        additional = {(r['table'], r['column']) for r in message['field_previews']}
+        assert additional and checked.isdisjoint(additional) and len(s.reads) == n + 1
+        if n == 1:
+            assert len(additional) == 36 and ('More', 'Field 39') in additional
+        checked.update(additional)
+        assert '均未命中' in message['clarification']['context']
+    assert message['clarification']['scope_expansion'] is None
+    assert len(message['clarification']['options']) == 2 and '已没有其他可核对的字段' in message['content']
+    assert ('More', 'Amount') not in checked and len(checked) == 51
+    assert not s.amounts and len(s.provider.calls) == 1
+
+
+def test_manual_definition_on_a_miss_does_not_trigger_the_expansion(case, monkeypatch):
+    s = case
+    scope = {'term': '0257', 'candidates': [{'table': CC, 'column': 'CC Number'}]}
+    s.run([encode({'scope_checks': [scope]})], text='分析 0257 的费用')
+    message = latest(s.client, s.conv)
+    assert message['clarification']['scope_expansion']
+    monkeypatch.setattr(s.app.state.settings, 'provider', lambda: Provider([clarify(COMPARISON_CARD)]))
+    assert reply(s.client, s.conv, message, option='B', supplement='取当前法人范围').status_code == 200
+    assert latest(s.client, s.conv)['clarification']['topic'] == COMPARISON_CARD['topic']
+    assert len(s.reads) == 1 and not s.amounts
+
+
+def test_expansion_keeps_the_search_position_after_evidence_expires_and_reports_incomplete_reads(case):
+    s = case
+    scope = {'term': '0257', 'candidates': [{'table': CC, 'column': 'CC Number'}]}
+    s.run([encode({'scope_checks': [scope]})], text='分析 0257 的费用')
+    first = latest(s.client, s.conv)
+    s.app.state.db.execute('UPDATE field_observations SET created_at=? WHERE message_id=?',
+                           ('2000-01-01T00:00:00+00:00', first['id']))
+    s.transform = lambda rows: []
+    events = send(s.client, s.conv, 'Search more fields', language='en', clarification_reply={
+        'message_id': first['id'], 'option_id': first['clarification']['scope_expansion']['option_id']})
+    card = next(e['clarification'] for e in events if e['type'] == 'clarification')
+    assert 'did not complete' in card['context'] and 'absent' not in card['context']
+    assert 'scope_binding' not in card and card['scope_expansion'] is None
+    assert len(s.reads) == 2 and field_ref(CC, 'CC Number') not in s.reads[-1]
+    assert not s.amounts and not s.app.state.semantics.bindings(s.conv['id'])
 
 
 @pytest.mark.parametrize('case', [

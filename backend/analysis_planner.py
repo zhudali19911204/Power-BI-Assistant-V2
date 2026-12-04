@@ -81,7 +81,7 @@ class AnalysisPlanner:
         if run.checkpoint:
             restore_planner(self, run.checkpoint)
         else:
-            self.fields.prior, self.selected_choice, legacy_values = clarification_evidence(
+            self.fields.prior, self.selected_choice, legacy_values, self.fields.expansion = clarification_evidence(
                 run.db, run.conversation["id"], run.model, run.ctx, run.body.clarification_reply
             )
         values = clarification_value_summary(self.fields.prior)
@@ -150,12 +150,15 @@ class AnalysisPlanner:
         run = self.run
         self.prepare_context(window, history)
         planning_messages = self.analysis_messages[:]
-        pending_ids = set((self.selected_choice or {}).get("pending_ids", []))
+        pending_ids = set((self.fields.expansion or self.selected_choice or {}).get("pending_ids", []))
         inherited = [r for r in self.fields.prior if r["id"] in pending_ids]
         next_question = None
         saved_scope = wording(*SAVED_QUERY_SCOPE)
         if run.use_saved_results:
             return AnalysisPlan(scope=run.scope), saved_scope, ()
+        if self.fields.expansion:
+            question = yield from self.fields.expand_scope()
+            return AnalysisPlan(clarification=question), saved_scope, inherited
         if inherited and len(inherited) == len(pending_ids) and not run.checkpoint:
             self.fields.dictionary = run.chat.semantics.get(run.model["id"]) if run.chat.semantics else {}
             next_question = immediate_scope_question(

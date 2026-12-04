@@ -130,7 +130,9 @@ def resolve_answer(db, conversation_id, reply):
         if choice:
             # The observation label belongs to the card's turn. Keep the field reference.
             detail = detail.removeprefix(choice['field'] + ' · ')
-        text += wording('\n选择：', '\nSelection: ') + option['label'] + wording('\n采用口径：', '\nDefinition: ') + option['value']
+        expand = (card.get('scope_expansion') or {}).get('option_id') == option['id']
+        meaning = wording('\n查询请求：', '\nSearch request: ') if expand else wording('\n采用口径：', '\nDefinition: ')
+        text += wording('\n选择：', '\nSelection: ') + option['label'] + meaning + option['value']
         if detail:
             text += wording('\n选项说明：', '\nOption details: ') + detail
     if reply.supplement:

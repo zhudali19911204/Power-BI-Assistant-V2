@@ -28,6 +28,33 @@ def exact_value_query(fields, literal):
     return 'EVALUATE ' + (rows[0] if len(rows) == 1 else 'UNION(' + ', '.join(rows) + ')')
 
 
+def lookup_fields(ctx, literal, entries=(), *, checked=(), hints=(), supplement='', allowed_types=None):
+    """Rank untried model columns for an exact lookup of the original literal."""
+    typed = {(e['table'], e['name']): e.get('facts', {}).get('actual_dtype')
+             for e in entries if e['kind'] == 'column'}
+    text_types = {'string', 'text', 'auto', 'unknown', 'variant', ''}
+    if allowed_types is None and len(literal) > 1 and literal.startswith('0') and literal.isdecimal():
+        allowed_types = text_types
+    has_digits = any(char.isdecimal() for char in literal)
+    checked = {tuple(pair) for pair in checked}
+    previous_tables = {table for table, _ in checked}
+    note = supplement.casefold()
+    ranked = []
+    for table, columns in ctx.tables.items():
+        for column in columns:
+            pair = table, column.name
+            dtype = str(typed.get(pair) or column.dtype or '').casefold()
+            if pair in checked or dtype == 'binary' or (allowed_types is not None and dtype not in allowed_types):
+                continue
+            rank = (field_ref(*pair).casefold() not in note, column.name.casefold() not in note,
+                    table.casefold() not in note, pair not in hints,
+                    has_digits and not re.search(r'code|number|编号|编码|\bid\b|key', column.name, re.I),
+                    table not in previous_tables, dtype not in text_types,
+                    not re.search(r'^dim|维度', table, re.I))
+            ranked.append((rank, pair))
+    return [pair for _, pair in sorted(ranked)]
+
+
 class ValueEvidence:
     def __init__(self, db, powerbi):
         self.db, self.powerbi = db, powerbi
@@ -82,19 +109,8 @@ class ValueEvidence:
         deadline = min(started + 15, deadline) if deadline is not None else started + 15
         with self.powerbi.lock:
             model, ctx = self.powerbi.require_live(model_id, unchanged=True)
-            metadata = {(e['table'], e['name']): e for e in entries if e['kind'] == 'column'}
-            fields = []
-            for table, columns in ctx.tables.items():
-                for c in columns:
-                    dtype = metadata.get((table, c.name), {}).get('facts', {}).get('actual_dtype') or c.dtype
-                    # Leading-zero codes cannot be native dates, booleans or numbers.
-                    if str(dtype).lower() not in ('string', 'unknown', 'variant', ''):
-                        continue
-                    fields.append((table, c.name))
-            hints = self.preview_hints(model, literal)
-            fields.sort(key=lambda pair: (pair not in hints,
-                not bool(re.search(r'code|number|编号|编码|\bid\b|key', pair[1], re.I)),
-                not bool(re.search(r'^dim|维度', pair[0], re.I)), pair))
+            fields = lookup_fields(ctx, literal, entries, hints=self.preview_hints(model, literal),
+                                   allowed_types={'string', 'unknown', 'variant', ''})
             result = {'literal': literal, 'matches': [], 'searched_fields': 0,
                       'total_fields': len(fields), 'complete': False, 'errors': [],
                       'scope': '当前用户可读取模型中的文本及未知类型字段，未应用报表页面筛选',

@@ -646,6 +646,7 @@ export const english = {
   "正在处理本轮回复…": "Processing your reply…",
   "选择一项或补充说明后继续": "Choose an option or add a comment to continue",
   "确认并继续": "Confirm and continue",
+  "确认并查询": "Confirm and search",
   "确认{0}": "Confirm {0}",
   "口径确认": "Clarification",
   "选择{0}的口径，或自定义": "Choose a definition for {0} or enter your own",
@@ -658,6 +659,7 @@ export const english = {
   "补充说明最多 4000 字": "Comments are limited to 4,000 characters",
   "口径确认 · {0}\n{1}": "Clarification · {0}\n{1}",
   "选择：{0}\n采用口径：{1}": "Selection: {0}\nDefinition: {1}",
+  "选择：{0}\n查询请求：{1}": "Selection: {0}\nSearch request: {1}",
   "用户补充：": "Additional details: ",
 
   // code_blocks.js

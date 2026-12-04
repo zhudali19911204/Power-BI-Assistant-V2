@@ -17,10 +17,14 @@ from .field_discovery import (
 from .fields import FieldPreviewInput
 from .language import wording
 from .scope_checks import (
+    MAX_COMPARISONS_PER_READ,
     SCOPE_RECOMMENDATION_VERSION,
+    Probe,
+    VerifiedScopeQuestion,
     annotate_card,
     candidate_probes,
     next_scope_batch,
+    pending_scope_ids,
     question_scope,
     read_scope_batch,
     scope_evidence,
@@ -28,6 +32,7 @@ from .scope_checks import (
     scope_read_batches,
     select_scope,
 )
+from .values import lookup_fields
 
 
 class AnalysisFields:
@@ -35,6 +40,7 @@ class AnalysisFields:
         self.run = run
         self.records = []
         self.prior = []
+        self.expansion = None
         self.reused = {}
         self.terms = {}
         self.settled = set()
@@ -57,7 +63,7 @@ class AnalysisFields:
 
     def save_analysis_card(self, question, inherited=()):
         run = self.run
-        groups = scope_evidence(inherited) if inherited else self.grouped_scopes()
+        groups = scope_evidence(inherited) | self.grouped_scopes()
         if isinstance(question, ClarificationQuestion) and question.topic in ("字段归属", "Field mapping"):
             focused = question_scope(question.question, groups)
             if focused:
@@ -75,33 +81,84 @@ class AnalysisFields:
             self.bindings,
             self.dictionary,
             user_text=run.body.content,
+            verified_term=question.term if isinstance(question, VerifiedScopeQuestion) else "",
+            checked=(self.expansion or {}).get("checked", ()),
         )
         sources = clarification_field_sources(run.model, [*self.prior, *self.records])
         binding = card.get("scope_binding")
-        if sources and binding:
+        target = binding or card.get("scope_expansion")
+        if sources and target:
             sources["recommendation_version"] = SCOPE_RECOMMENDATION_VERSION
-            records = inherited or self.records
-            topic = binding["literal"].casefold()
-            pending = {
-                key
-                for key, g in groups.items()
-                if key != topic and not g["incomplete"] and len(g["matches"]) != 1
-            }
-            sources["pending_ids"] = [
-                r["id"]
-                for r in records
-                if (r.get("scope_term") or r.get("related_term", "")).casefold() in pending
-            ]
-            if inherited:
+            records = [*inherited, *self.records]
+            topic = (binding["literal"] if binding else target["term"]).casefold()
+            sources["pending_ids"] = pending_scope_ids(groups, topic, records)
+            if inherited and binding:
                 sources["choice_ids"] = {
                     option: r["id"]
                     for option, c in binding["choices"].items()
-                    for r in inherited
+                    for r in records
                     if (r.get("scope_term") or r.get("related_term", "")).casefold() == topic
                     and (r["label"], r["table"], r["column"]) == (c["field"], c["table"], c["column"])
                 }
         save_card(run.db, run.message_id, {**card, "_field_sources": sources} if sources else card)
         return card
+
+    def expand_scope(self):
+        run = self.run
+        term = self.expansion["term"]
+        key = term.casefold()
+        self.terms[key] = term
+        self.dictionary = run.chat.semantics.get(run.model["id"]) if run.chat.semantics else {}
+        candidates = lookup_fields(
+            run.ctx,
+            term,
+            self.dictionary.get("entries", ()),
+            checked=self.expansion["checked"],
+            supplement=run.body.clarification_reply.supplement,
+        )
+        if not candidates:
+            reason = wording("已没有其他可核对的字段。", "There are no more fields to check.")
+            return scope_question(self.grouped_scopes()[key], reason)
+        if not run.budget.can_check_field():
+            reason = wording(
+                "本轮剩余时间不足，尚未核对新的字段。", "There was no time to check additional fields."
+            )
+            return scope_question(self.grouped_scopes()[key], reason)
+
+        probes = [
+            Probe(term, table, column, (term,)) for table, column in candidates[:MAX_COMPARISONS_PER_READ]
+        ]
+        self.rounds += 1
+        yield from self.read_candidates(probes)
+        group = self.grouped_scopes()[key]
+        hits, misses, incomplete = (len(group[k]) for k in ("matches", "misses", "incomplete"))
+        notes = []
+        if hits:
+            notes.append(
+                wording(
+                    f"扩大范围后，在 {hits} 个字段中找到了原值“{term}”。请选择用于筛选的字段。",
+                    f"Found “{term}” in {hits} additional {'field' if hits == 1 else 'fields'}. "
+                    "Choose the field to use.",
+                )
+            )
+        elif misses:
+            notes.append(
+                wording(
+                    f"本次在 {misses} 个新字段中核对了原值“{term}”，均未命中。",
+                    f"The exact value “{term}” was absent from {misses} additional "
+                    f"{'field' if misses == 1 else 'fields'}.",
+                )
+            )
+        if incomplete:
+            notes.append(
+                wording(
+                    f"有 {incomplete} 个字段未能完成核对。",
+                    f"Checks for {incomplete} {'field' if incomplete == 1 else 'fields'} did not complete.",
+                )
+            )
+        if not hits and len(candidates) == len(probes):
+            notes.append(wording("已没有其他可核对的字段。", "There are no more fields to check."))
+        return scope_question(group, wording("", " ").join(notes))
 
     def scope_fallback(self, current, reason):
         groups = self.grouped_scopes()

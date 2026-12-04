@@ -2,7 +2,7 @@
 import re
 from .language import wording
 from collections import defaultdict, deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field as dataclass_field
 from typing import Annotated
 
 from fastapi import HTTPException
@@ -15,7 +15,7 @@ from .database import now
 from .engine.context.live_source import _LiveSession, find_adomd_dll, find_instances
 from .engine.dax.artifact import _code_only
 from .fields import CandidateField, field_ref
-from .values import exact_values
+from .values import exact_values, lookup_fields
 
 
 Term = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
@@ -45,6 +45,7 @@ class ScopeResolution(BaseModel):
 
 class VerifiedScopeQuestion(ClarificationQuestion):
     """Each selectable field comes from a backend read."""
+    term: Term = Field(exclude=True)
     options: list[ClarificationOption] = Field(min_length=2)
 
 
@@ -54,7 +55,7 @@ class Probe:
     table: str
     column: str
     literals: tuple[str, ...]
-    basis: str = field(default='', compare=False)
+    basis: str = dataclass_field(default='', compare=False)
 
 
 def confirmed_filters(dictionary, term):
@@ -264,6 +265,12 @@ def scope_evidence(records):
     return groups
 
 
+def pending_scope_ids(groups, topic, records):
+    pending = {key for key, group in groups.items()
+               if key != topic and not group['incomplete'] and len(group['matches']) != 1}
+    return [r['id'] for r in records if (r.get('scope_term') or r.get('related_term', '')).casefold() in pending]
+
+
 def _match_option(term, match):
     ref = field_ref(match['table'], match['column'])
     decision = scope_choice_text(term, match['table'], match['column'], match['value'])
@@ -290,7 +297,29 @@ def scope_question(group, reason):
     if '?' in term or '？' in term:
         question = wording('本次分析中的这个原词具体指哪个口径？', 'Which definition should this analysis use for the original term?')
         reason = wording(f'待确认原词为“{term}”。', f'Original term: “{term}”. ') + reason
-    return VerifiedScopeQuestion(topic=wording('筛选口径', 'Filter scope'), question=question, context=reason[:400], options=options)
+    return VerifiedScopeQuestion(term=term, topic=wording('筛选口径', 'Filter scope'),
+                                 question=question, context=reason[:400], options=options)
+
+
+def offer_scope_expansion(card, group, ctx, entries=(), checked=()):
+    if group['matches'] or not (group['misses'] or checked):
+        return
+    term = group['term']
+    visited = {tuple(pair) for pair in checked}
+    visited.update((item['table'], item['column']) for item in [*group['misses'], *group['incomplete']]
+                   if 'field' in item)
+    remaining = lookup_fields(ctx, term, entries, checked=visited)
+    card['scope_expansion'] = None
+    if remaining:
+        count = min(len(remaining), MAX_COMPARISONS_PER_READ)
+        option_id = chr(65 + len(card['options']))
+        card['options'].append({
+            'id': option_id, 'label': wording('继续扩大查询范围', 'Search more fields'),
+            'value': wording(f'在另外 {count} 个字段中精确查找原值“{term}”',
+                             f'Search {count} more {"field" if count == 1 else "fields"} for the exact value “{term}”'),
+            'detail': '', 'recommendation': '',
+        })
+        card['scope_expansion'] = {'option_id': option_id, 'term': term, 'checked': sorted(visited)}
 
 
 def question_scope(question, groups):
@@ -449,13 +478,20 @@ def _shared_filter(fields, relationships):
     return None
 
 
-def annotate_card(card, groups, ctx, bindings=(), dictionary=None, *, user_text=''):
-    """Only choices constructed from a verified match can become a conversation binding."""
+def card_scope(card, groups):
     focused = question_scope(card['question'], groups)
     if not focused and card['context'].startswith(('待确认原词为“', 'Original term: “')):
         focused = question_scope(card['context'].split('”', 1)[0] + '”', groups)
+    return focused
+
+
+def annotate_card(card, groups, ctx, bindings=(), dictionary=None, *, user_text='', verified_term='', checked=()):
+    """Only choices constructed from a verified match can become a conversation binding."""
+    focused = groups.get(verified_term.casefold()) if verified_term else card_scope(card, groups)
     if not focused:
         return card
+    if verified_term:
+        offer_scope_expansion(card, focused, ctx, (dictionary or {}).get('entries', ()), checked)
     matches = {}
     shown = {o['value']: o['id'] for o in card['options']}
     for m in focused['matches']:
@@ -782,7 +818,10 @@ def immediate_scope_question(groups, ctx, user_messages, bindings, dictionary):
             names = [m['column'] for m in group['misses']]
             if not (any(_named_by_user(m.content, term, names) for m in turns)
                     or any(m.name.casefold() == key for m in ctx.measures)):
-                return scope_question(group, wording(f'已在 {len(group["misses"])} 个候选字段核对原值“{term}”，均未命中。请确认字段或原值。', f'The value “{term}” was absent from {len(group["misses"])} candidate fields. Confirm the field or original value.'))
+                count = len(group['misses'])
+                return scope_question(group, wording(f'已在 {count} 个候选字段核对原值“{term}”，均未命中。',
+                                                     f'Checked {count} candidate {"field" if count == 1 else "fields"} '
+                                                     f'without finding the exact value “{term}”.'))
         if len({(m['table'],m['column'],m['value']) for m in matches}) < 2:
             continue
         if any(m['value'].casefold() != key or m.get('match_kind') for m in matches):
