@@ -21,7 +21,7 @@
   <link rel="stylesheet" href="/assets/code_blocks.css">
   <link rel="stylesheet" href="/assets/layout.css">
   <link rel="stylesheet" href="/assets/user_guide.css">
-  <script type="module" src="/assets/app.js"></script>
+  <script type="module" src="/assets/startup.js"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -81,7 +81,15 @@
           </div>
           <div id="background-generations" class="background-generations" role="status" aria-live="polite" hidden></div>
           <button type="button" class="text-link template-return" id="template-return" hidden>← 返回原草稿</button>
-          <div class="message-scroll" id="message-scroll"><div id="messages"></div></div>
+          <div class="message-scroll" id="message-scroll">
+            <details id="startup-help" class="notice">
+              <summary><span lang="zh-CN">工作区加载帮助</span><span lang="en">Workspace loading help</span></summary>
+              <p lang="zh-CN">如果按钮一直没有响应，请先<a href="/">重新加载工作区</a>。若仍无法打开，请安装或更新 Microsoft Edge WebView2 Runtime，然后重新启动助手。</p>
+              <p lang="en">If the buttons stay unresponsive, <a href="/">reload the workspace</a>. If the problem persists, install or update the Microsoft Edge WebView2 Runtime and restart the assistant.</p>
+              <p data-startup-error role="status" hidden></p>
+            </details>
+            <div id="messages"></div>
+          </div>
           <div class="composer-area">
             <div class="context-strip" id="context-strip" hidden><span data-icon="database"></span><span id="composer-context"></span></div>
             <div class="composer-actions">

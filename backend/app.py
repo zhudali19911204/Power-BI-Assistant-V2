@@ -33,6 +33,23 @@ from .settings import SettingsService
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 
 
+class FrontendFiles(StaticFiles):
+    # WebView2 checks module and stylesheet MIME types. Windows file associations vary by machine.
+    content_types = {
+        ".js": "text/javascript; charset=utf-8",
+        ".mjs": "text/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+        ".svg": "image/svg+xml",
+    }
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        content_type = self.content_types.get(Path(path).suffix.lower())
+        if content_type and isinstance(response, FileResponse):
+            response.headers["Content-Type"] = content_type
+        return response
+
+
 def data_directory():
     if os.getenv("PBI_DATA_DIR"):
         return Path(os.environ["PBI_DATA_DIR"]).resolve()
@@ -221,7 +238,7 @@ def create_app(directory=None):
     app.include_router(export_routes(db, chat))
     app.include_router(artifact_routes(db, powerbi))
 
-    app.mount("/assets", StaticFiles(directory=ROOT / "frontend"), name="assets")
+    app.mount("/assets", FrontendFiles(directory=ROOT / "frontend"), name="assets")
 
     @app.get("/help/user-guide.md", include_in_schema=False)
     def user_guide():

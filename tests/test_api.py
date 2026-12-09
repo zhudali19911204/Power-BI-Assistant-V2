@@ -1,4 +1,5 @@
 import json
+import mimetypes
 from dataclasses import asdict
 from pathlib import Path
 
@@ -76,6 +77,23 @@ def test_local_only_and_csrf(client):
     assert client.get('/api/health', headers={'Host': 'attacker.example'}).status_code == 400
     assert client.post('/api/models/demo', json={}, headers={'Origin': 'https://attacker.example'}).status_code == 403
     assert client.post('/api/models/demo', data='{}', headers={'Content-Type': 'text/plain'}).status_code == 415
+
+
+def test_frontend_assets_ignore_host_file_associations(client, monkeypatch):
+    mimetypes.guess_type('app.js')  # Load the system mappings before simulating a Windows override.
+    for path, expected in (
+        ('app.js', 'text/javascript'),
+        ('vendor/markdown-it.mjs', 'text/javascript'),
+        ('styles.css', 'text/css'),
+        ('favicon.svg', 'image/svg+xml'),
+    ):
+        monkeypatch.setitem(mimetypes.types_map, Path(path).suffix, 'text/plain')
+        assert mimetypes.guess_type(path)[0] == 'text/plain'
+        response = client.get('/assets/' + path)
+        assert response.status_code == 200
+        assert response.headers['content-type'].split(';')[0] == expected
+        assert response.headers['x-content-type-options'] == 'nosniff'
+    assert client.get('/assets/missing.js').status_code == 404
 
 
 def test_in_app_guide_serves_the_canonical_utf8_document(client):

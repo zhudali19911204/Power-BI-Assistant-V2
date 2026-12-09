@@ -205,6 +205,10 @@
   }
 }
 
+html[lang='zh-CN'] #startup-help [lang='en'],
+html[lang='en'] #startup-help [lang='zh-CN'] {
+  display: none;
+}
 #messages:has(> .welcome) {
   min-height: 100%;
   display: grid;

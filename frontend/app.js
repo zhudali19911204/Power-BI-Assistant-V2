@@ -829,4 +829,4 @@ async function init() {
 setInterval(() => {
   void connectionMonitor.refresh();
 }, 3000);
-init();
+export const ready = init();
